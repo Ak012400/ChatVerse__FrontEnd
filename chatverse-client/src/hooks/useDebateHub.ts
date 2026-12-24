@@ -43,10 +43,9 @@ export function useDebateHub() {
     sharedConnRef.current?.state ?? signalR.HubConnectionState.Disconnected,
   )
 
-  const {
-    setRoomState, appendChat, applyHighlight, patchRoom,
-    upsertNomination, removeNomination, setMonitorNominations,
-  } = useDebateStore()
+  // Hub event handlers call useDebateStore.getState() directly; only these
+  // two actions are used from the hook's own scope.
+  const { setRoomState, setMonitorNominations } = useDebateStore()
 
   // ─── Connection lifecycle ───────────────────────────────────────
 

@@ -263,7 +263,7 @@ function TodayTab({
           onSend={onSend}
         />
       )}
-      {locked && <LockedBanner status={current.status} />}
+      {current.status !== 'active' && <LockedBanner status={current.status} />}
     </div>
   )
 }

@@ -5,7 +5,6 @@ import {
   Mic, MicOff, VideoOff, PhoneOff, Copy, Check,
 } from 'lucide-react'
 import {
-  ParticipantTile,
   useTracks,
   useLocalParticipant,
   useParticipants,

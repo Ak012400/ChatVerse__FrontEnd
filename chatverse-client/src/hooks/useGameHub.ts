@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, useState } from 'react'
 import * as signalR from '@microsoft/signalr'
+import { readHubState } from '../lib/readHubState'
 
 // ============================================================
 //  HubConnectionState — what callers consume.
@@ -24,8 +25,13 @@ export type GameHubState = 'disconnected' | 'connecting' | 'connected' | 'failed
  * instead of the cryptic underlying SignalR error.
  */
 export class HubNotReadyError extends Error {
-  constructor(public readonly state: GameHubState, message?: string) {
+  // Explicit field instead of a `public readonly` constructor parameter:
+  // the tsconfig has erasableSyntaxOnly on, which forbids parameter
+  // properties (they need a JS transform, not just type erasure).
+  readonly state: GameHubState
+  constructor(state: GameHubState, message?: string) {
     super(message ?? `Game hub is ${state}`)
+    this.state = state
     this.name = 'HubNotReadyError'
   }
 }
@@ -99,19 +105,6 @@ export function useGameHub() {
 
   const token = useAuthStore((s) => s.token)
   const { showToast } = useToastStore()
-
-  // Pull store actions once — they're stable references because Zustand
-  // stores don't recreate functions across renders.
-  const {
-    applySnapshot,
-    applyQuestionPushed,
-    applyQuestionRevealed,
-    applyScoreUpdated,
-    applyGameEnded,
-    applyParticipantJoined,
-    applyParticipantLeft,
-    applyChatMessage,
-  } = useGameStore.getState()
 
   // ─── Connect ──────────────────────────────────────────────────
 
@@ -658,7 +651,7 @@ export function useGameHub() {
     }
     // Double-check — connect() resolved but the socket may have closed
     // immediately (e.g. server kicked us). Don't proceed to invoke().
-    if (connectionRef.current?.state !== signalR.HubConnectionState.Connected) {
+    if (readHubState(connectionRef) !== signalR.HubConnectionState.Connected) {
       throw new HubNotReadyError('disconnected', 'Connection dropped before invoke.')
     }
   }, [connect])

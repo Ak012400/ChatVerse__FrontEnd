@@ -37,6 +37,7 @@ const TEMPLATE_LABEL: Record<MehfilTemplate, string> = {
   // Locked focus templates — both built on the StageBracket shared backend.
   debate:      'Debate',
   roast:       'Roast',
+  ghost_date:  'Ghost room',
   // Legacy / pre-existing kinds — labels kept so old rooms still
   // render correctly in Discover.
   dating_show: 'Dating show',
@@ -63,6 +64,7 @@ const CREATE_FLOW_TEMPLATES: MehfilTemplate[] = ['debate', 'roast']
 const TEMPLATE_PALETTE: Record<MehfilTemplate, { accent1: string; accent2: string; emoji: string }> = {
   debate:      { accent1: '#f97316', accent2: '#ef4444', emoji: '🔥' },
   roast:       { accent1: '#dc2626', accent2: '#7c3aed', emoji: '💀' },
+  ghost_date:  { accent1: '#7c3aed', accent2: '#64748b', emoji: '👻' },
   dating_show: { accent1: '#f43f5e', accent2: '#ec4899', emoji: '💞' },
   open_mic:    { accent1: '#f59e0b', accent2: '#fbbf24', emoji: '🎤' },
   watch_party: { accent1: '#6366f1', accent2: '#8b5cf6', emoji: '🎬' },

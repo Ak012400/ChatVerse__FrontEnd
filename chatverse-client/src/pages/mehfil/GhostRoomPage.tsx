@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Ghost, Heart, Send, Shield, X, Eye, EyeOff,
-  Users, Lock, Globe, Copy, Check, Mic, MicOff, Crown,
+  Users, Lock, Globe, Copy, Check, MicOff, Crown,
   Sparkles, Power, ChevronUp, Volume2,
 } from 'lucide-react'
 import { LiveKitRoom, RoomAudioRenderer, useLocalParticipant } from '@livekit/components-react'

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import * as signalR from '@microsoft/signalr'
+import { readHubState } from '../lib/readHubState'
 import { useAuthStore } from '../stores/authStore'
 import { useToastStore } from '../stores/toastStore'
 import { usePyaarLiveStore } from '../stores/pyaarLiveStore'
@@ -193,7 +194,7 @@ export function usePyaarLiveHub() {
     } else {
       await connect()
     }
-    if (sharedConnectionRef.current?.state !== signalR.HubConnectionState.Connected) {
+    if (readHubState(sharedConnectionRef) !== signalR.HubConnectionState.Connected) {
       throw new Error('PYAAR LIVE service is offline. Try again in a moment.')
     }
   }

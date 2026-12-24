@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import {
   Hourglass, Sparkles, Heart, MessageCircle, Ghost, Mic, Theater, Feather,
-  Info, Shield, Clock, Users, Reply, Eye, BookOpen, ChevronRight, Wallet,
+  Info, Shield, Clock, Users, Reply, Eye, BookOpen, ChevronRight, Wallet, Vote,
 } from 'lucide-react'
 
 import Card from '../../components/ui/Card'
@@ -43,6 +43,7 @@ const sectionIconMap: Record<NonNullable<GuideSection['icon']>, typeof Info> = {
   reply:    Reply,
   eye:      Eye,
   rules:    BookOpen,
+  vote:     Vote,
 }
 
 export default function AboutFeaturesPage() {
