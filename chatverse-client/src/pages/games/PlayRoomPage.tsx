@@ -221,6 +221,18 @@ export default function PlayRoomPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [slug])
 
+  // Self-heal: after SignalR's automatic reconnect the new connection is
+  // in no group, so moves stopped arriving until a refresh (Quiz and Ludo
+  // already did this). Re-attaching also tells the server we're back, which
+  // cancels the 60 s seat grace that the dropped connection started.
+  useEffect(() => {
+    if (hubState !== 'connected' || !slug || joining) return
+    joinRoom(slug)
+      .then(() => fetchChessState(slug))
+      .catch((err) => console.warn('[PlayRoomPage] re-attach after connect failed:', err))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hubState])
+
   // Once host status is established, re-pull pending list in case
   // any landed before our event subscription was active.
   useEffect(() => {
