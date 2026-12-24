@@ -44,14 +44,17 @@ export default function RandomCallEngine() {
     const onAnswer = (fromId: string, sdp: string) => randomCall.onReceiveAnswer(fromId, sdp)
     const onIce = (fromId: string, candidate: string) => randomCall.onReceiveIceCandidate(fromId, candidate)
     const onPartnerLeft = () => randomCall.onPartnerLeft()
+    const onMatchRejected = (reason: string) => randomCall.onMatchRejected(reason)
 
     conn.on('MatchFound', onMatchFound)
+    conn.on('MatchRejected', onMatchRejected)
     conn.on('ReceiveOffer', onOffer)
     conn.on('ReceiveAnswer', onAnswer)
     conn.on('ReceiveIceCandidate', onIce)
     conn.on('PartnerLeft', onPartnerLeft)
     return () => {
       conn.off('MatchFound', onMatchFound)
+      conn.off('MatchRejected', onMatchRejected)
       conn.off('ReceiveOffer', onOffer)
       conn.off('ReceiveAnswer', onAnswer)
       conn.off('ReceiveIceCandidate', onIce)

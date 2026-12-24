@@ -48,6 +48,31 @@ function broadcastConnState(s: signalR.HubConnectionState) {
   for (const fn of sharedStateSubscribers) fn(s)
 }
 
+// ── Group memberships to restore after an automatic reconnect ─────
+// SignalR groups belong to a CONNECTION. withAutomaticReconnect gives us
+// a brand-new connection id after a network blip, and the server has no
+// record of the old one's groups. Pages only join on mount (ChatPage on
+// slug change, captions / theater on mount), so after any blip the user
+// silently stopped receiving that room's messages until they switched
+// rooms. We remember every active group join here and replay it in
+// onreconnected (the server's JoinRoom also re-sends RoomHistory, so
+// messages missed during the gap show up too).
+const LEAVE_TO_JOIN: Record<string, string> = {
+  LeaveRoom: 'JoinRoom',
+  LeaveCaptionRoom: 'JoinCaptionRoom',
+  LeaveTheaterRoom: 'JoinTheaterRoom',
+}
+const GROUP_JOIN_METHODS = new Set(Object.values(LEAVE_TO_JOIN))
+const activeGroupJoins = new Map<string, { method: string; args: unknown[] }>()
+const groupJoinKey = (method: string, args: unknown[]) => `${method}:${JSON.stringify(args)}`
+function trackGroupMembership(method: string, args: unknown[]) {
+  if (GROUP_JOIN_METHODS.has(method)) {
+    activeGroupJoins.set(groupJoinKey(method, args), { method, args })
+  } else if (LEAVE_TO_JOIN[method]) {
+    activeGroupJoins.delete(groupJoinKey(LEAVE_TO_JOIN[method], args))
+  }
+}
+
 export function useChatHub() {
   // Aliases that match the old per-instance ref names so the rest of
   // the hook body stays readable.
@@ -115,6 +140,10 @@ export function useChatHub() {
     })
     hub.onreconnected(() => {
       setConnState(signalR.HubConnectionState.Connected)
+      // New connection id → re-enter every group we were in.
+      for (const { method, args } of activeGroupJoins.values()) {
+        hub.invoke(method, ...args).catch(() => { /* next reconnect retries */ })
+      }
     })
     hub.onclose(() => {
       setConnState(signalR.HubConnectionState.Disconnected)
@@ -353,6 +382,11 @@ export function useChatHub() {
         // Critical: flip React state so consumers re-render and the
         // Connecting loader unmounts in favour of the real input.
         setConnState(signalR.HubConnectionState.Connected)
+        // Fresh connection after a full close (automatic reconnect gave
+        // up) — re-enter any groups the pages still think they're in.
+        for (const { method, args } of activeGroupJoins.values()) {
+          hub.invoke(method, ...args).catch(() => { /* best effort */ })
+        }
       })
       .catch(() => {
         connectionRef.current = null
@@ -372,6 +406,8 @@ export function useChatHub() {
       await connectionRef.current.stop()
       connectionRef.current = null
     }
+    // Last consumer gone (logout) — forget group memberships.
+    activeGroupJoins.clear()
     setConnState(signalR.HubConnectionState.Disconnected)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -396,6 +432,11 @@ export function useChatHub() {
 
   /* Smart + silent auto-reconnect — quiet for ambient calls */
   const safeInvoke = async (method: string, ...args: any[]) => {
+    // Leaves are forgotten up front; joins are remembered only once the
+    // server accepted them (so a connect() that replays memberships
+    // doesn't also replay the join we're about to send — double JoinRoom
+    // would double-count the room's "active now").
+    if (LEAVE_TO_JOIN[method]) trackGroupMembership(method, args)
     try {
       if (connectionRef.current?.state === signalR.HubConnectionState.Disconnected) {
         await connect()
@@ -407,6 +448,7 @@ export function useChatHub() {
 
       if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
         await connectionRef.current.invoke(method, ...args)
+        if (GROUP_JOIN_METHODS.has(method)) trackGroupMembership(method, args)
       } else if (method !== 'JoinRoom' && method !== 'LeaveRoom' && method !== 'SendTyping' && method !== 'SendDmTyping') {
         showToast({ type: 'error', title: 'Network issue', message: 'Reconnecting to chat…', duration: 2000 })
       }
