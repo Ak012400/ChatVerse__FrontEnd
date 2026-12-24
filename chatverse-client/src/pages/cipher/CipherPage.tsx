@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Key, BookOpen, Send, Crown, Trophy, Library, Eye, EyeOff, X,
@@ -30,7 +30,7 @@ export default function CipherPage() {
   } = useCipherStore()
   const {
     isConnected,
-    getCurrentRound, getMyFragment, submitGuess, getMySubmission,
+    getCurrentRound, getMyFragment, submitGuess,
     getLeaderboard, getArchive,
   } = useCipherHub()
 

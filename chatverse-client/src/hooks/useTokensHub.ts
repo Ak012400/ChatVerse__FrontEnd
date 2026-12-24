@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react'
 import * as signalR from '@microsoft/signalr'
+import { readHubState } from '../lib/readHubState'
 import { useAuthStore } from '../stores/authStore'
 import { useToastStore } from '../stores/toastStore'
 import { useTokensStore } from '../stores/tokensStore'
@@ -120,7 +121,7 @@ export function useTokensHub() {
     } else {
       await connect()
     }
-    if (sharedConnectionRef.current?.state !== signalR.HubConnectionState.Connected) {
+    if (readHubState(sharedConnectionRef) !== signalR.HubConnectionState.Connected) {
       throw new Error('Tokens service is offline. Try again in a moment.')
     }
   }

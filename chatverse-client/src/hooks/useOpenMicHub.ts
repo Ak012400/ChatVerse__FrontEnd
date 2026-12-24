@@ -31,7 +31,9 @@ export function useOpenMicHub() {
     sharedConnRef.current?.state ?? signalR.HubConnectionState.Disconnected,
   )
 
-  const { setRoomState, patchRoom, upsertMcQueueEntry, removeMcQueueEntry, setMcQueue, setSlotLivekit, pushFloatingReaction } = useOpenMicStore()
+  // Hub event handlers call useOpenMicStore.getState() directly; only these
+  // actions are used from the hook's own scope.
+  const { setRoomState, setMcQueue, setSlotLivekit } = useOpenMicStore()
 
   const connect = useCallback(async () => {
     if (!token) return

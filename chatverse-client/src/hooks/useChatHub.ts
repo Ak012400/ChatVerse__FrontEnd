@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import * as signalR from '@microsoft/signalr'
 import { useChatStore } from '../stores/chatStore'
 import { useAuthStore } from '../stores/authStore'

@@ -11,7 +11,6 @@ import { useCaptionTTS } from '../../hooks/useCaptionTTS'
 import { useCaptionsStore } from '../../stores/captionsStore'
 import { useAuthStore } from '../../stores/authStore'
 import {
-  ParticipantTile,
   useTracks,
   useLocalParticipant,
   useRoomContext,

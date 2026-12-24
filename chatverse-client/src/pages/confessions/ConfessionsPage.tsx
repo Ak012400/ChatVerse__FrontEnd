@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   MessageSquare, BookOpen, Send, Crown, Ghost, X, Library, Flame,
@@ -6,7 +6,6 @@ import {
 
 import Button from '../../components/ui/Button'
 import Card from '../../components/ui/Card'
-import Loader from '../../components/ui/Loader'
 import { useToastStore } from '../../stores/toastStore'
 import { useConfessionStore } from '../../stores/confessionStore'
 import { useConfessionHub } from '../../hooks/useConfessionHub'

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Mic, MicOff, Video as VideoIcon, VideoOff, PhoneOff,
-  Users, Flag, Loader2, Sparkles, ShieldAlert,
+  Users, Loader2, Sparkles, ShieldAlert,
 } from 'lucide-react'
 import {
   ParticipantTile,
@@ -252,7 +252,6 @@ function GroupRoomUI({
   // mini-call on another page and coming back, or via push-to-talk.
   const micOn = isMicrophoneEnabled
   const camOn = isCameraEnabled
-  const localVideoRef = useRef<HTMLVideoElement | null>(null)
 
   // Live captions wire-up — same hooks as DirectCallPage. Uses the
   // LiveKit `roomName` as the SignalR caption group key so every

@@ -40,7 +40,7 @@ export function BlockUserButton({
         onChanged?.(false)
         showToast({ type: 'info', title: 'Unblocked', message: 'They can reach you again.', duration: 2500 })
       } catch {
-        showToast({ type: 'error', title: 'Unblock failed', duration: 3000 })
+        showToast({ type: 'error', title: 'Unblock failed', message: 'Please try again.', duration: 3000 })
       } finally {
         setPending(false)
       }
@@ -61,7 +61,7 @@ export function BlockUserButton({
       showToast({ type: 'info', title: 'Blocked', message: 'They can\'t call or DM you anymore.', duration: 2500 })
       setArmed(false)
     } catch {
-      showToast({ type: 'error', title: 'Block failed', duration: 3000 })
+      showToast({ type: 'error', title: 'Block failed', message: 'Please try again.', duration: 3000 })
     } finally {
       setPending(false)
     }
