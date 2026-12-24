@@ -50,10 +50,13 @@ export const ageApi = {
     api.get('/age/status'),
   declare: (dob: string) =>
     api.post('/age/declare', { dob }),
+  /** Server picks the questions and keeps the answer key. */
+  startAiQuiz: () => api.post('/age/ai-quiz/start'),
+  /** Send only the picks (option index as shown, null = no answer);
+   *  the server grades. */
   submitAiQuiz: (data: {
-    finalScore: number
-    sessionRef?: string
-    questions?: object[]
+    sessionRef: string
+    answers: (number | null)[]
   }) => api.post('/age/ai-quiz/submit', data),
   uploadDoc: (data: {
     docType: string

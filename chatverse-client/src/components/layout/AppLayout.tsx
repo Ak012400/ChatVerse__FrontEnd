@@ -15,6 +15,7 @@ import LiveKitSafetyScanner, { DirectCallPartnerWatcher } from '../call/LiveKitS
 import OutgoingCallListener from '../call/OutgoingCallListener'
 import { useCallLeaveWarning } from '../../lib/callSession'
 import GameInviteListener from '../games/GameInviteListener'
+import ActiveGamePill from '../games/ActiveGamePill'
 import MobileBottomNav from './MobileBottomNav'
 import { useUiStore } from '../../stores/uiStore'
 import { useChatHub } from '../../hooks/useChatHub'
@@ -259,6 +260,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       {/* Caller side: if the person we rang accepts while we're on some
           other page, take us into the call. */}
       <OutgoingCallListener />
+
+      {/* Still seated in a game room while on another page → Return / Leave. */}
+      <ActiveGamePill />
     </div>
   )
 

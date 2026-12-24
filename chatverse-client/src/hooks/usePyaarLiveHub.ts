@@ -68,6 +68,20 @@ export function usePyaarLiveHub() {
         message: `${p.coupleCount} couples · Round 1: ${p.currentRoundLabel}`,
         duration: 8000,
       })
+      // Pull the live show + my couple straight away. Before, the page
+      // only loaded on mount, so someone waiting on /pyaar-live at 8pm
+      // kept seeing "registered, waiting" and was never dropped into
+      // their couple until they refreshed. GetMyStatus also puts this
+      // connection into the show's SignalR group (spectator feed,
+      // reactions, counts).
+      hub.invoke<MyStatusResponse>('GetMyStatus')
+        .then((s) => {
+          const store = usePyaarLiveStore.getState()
+          store.setRegistration(s.registration)
+          store.setShow(s.activeShow)
+          store.setMyCouple(s.myCouple)
+        })
+        .catch(() => { /* page load will retry */ })
     })
 
     hub.on('RoundAdvanced', (p: RoundAdvancedEvent) => {
@@ -126,9 +140,11 @@ export function usePyaarLiveHub() {
     hub.on('EliminationAnnounced', (p: EliminationAnnouncedEvent) => {
       if (!p?.showId) return
       usePyaarLiveStore.getState().applyElimination(p.eliminatedCoupleIds)
+      const n = p.eliminatedCoupleIds?.length ?? 0
+      if (n === 0) return
       showToast({
         type: 'warning',
-        title: '⚡  3 couples just eliminated',
+        title: `⚡  ${n} couple${n === 1 ? '' : 's'} just eliminated`,
         message: 'The audience has spoken. Round 3 begins.',
         duration: 7000,
       })

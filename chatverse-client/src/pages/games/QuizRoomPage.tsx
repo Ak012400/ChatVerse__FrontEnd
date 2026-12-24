@@ -8,6 +8,7 @@ import { MobileBottomSheet } from '../../components/ui/MobileBottomSheet'
 import { gamesApi } from '../../api'
 import { useGameHub, HubNotReadyError } from '../../hooks/useGameHub'
 import { useGameStore } from '../../stores/gameStore'
+import { useActiveGameStore } from '../../stores/activeGameStore'
 import { useAuthStore } from '../../stores/authStore'
 import { useToastStore } from '../../stores/toastStore'
 import Button from '../../components/ui/Button'
@@ -177,6 +178,10 @@ export default function QuizRoomPage({ slug: slugProp, onLeave, compactMode }: Q
         if (cancelled) return
         const assignedRole = joinRes.data.data?.assignedRole ?? 'Player'
         useGameStore.getState().setRole(assignedRole)
+        // Route mode only: the embedded panel lives inside the chat page.
+        if (!onLeave) {
+          useActiveGameStore.getState().setEntry({ slug, path: `/games/${slug}`, kind: 'quiz' })
+        }
         if (joinRes.data.data?.note) {
           showToast({
             type: 'info',
@@ -213,6 +218,7 @@ export default function QuizRoomPage({ slug: slugProp, onLeave, compactMode }: Q
           ? `${serverMsg} (HTTP ${statusCode ?? '?'})`
           : err?.message ?? 'unknown failure'
         console.error(`[QuizRoomPage] enter sequence failed at step "${step}":`, err)
+        if (step !== 'hub') useActiveGameStore.getState().clear(slug)
         setJoinError(`${step} step failed — ${reason}`)
         setJoining(false)
       }

@@ -43,6 +43,7 @@ import { useGameStore } from '../stores/gameStore'
 // try/catch), so game invites and "room closed" never reached the
 // notification center.
 import { useNotificationStore } from '../stores/notificationStore'
+import { useActiveGameStore } from '../stores/activeGameStore'
 import type {
   GameRoomSnapshot,
   QuizQuestionPublic,
@@ -93,6 +94,27 @@ import type {
 const HUB_URL =
   (import.meta.env.VITE_API_URL ?? 'https://localhost:7217/api')
     .replace('/api', '') + '/hubs/game'
+
+/** Leave a game room from outside its page (the "still in a game" pill).
+ *  The game hub only lives on the game page, so open a short-lived
+ *  connection just for the LeaveRoom call. */
+export async function leaveGameRoomFromAnywhere(slug: string): Promise<void> {
+  const token = useAuthStore.getState().token
+  if (!token) return
+  const hub = new signalR.HubConnectionBuilder()
+    .withUrl(`${HUB_URL}?access_token=${token}`, {
+      transport: signalR.HttpTransportType.WebSockets,
+      skipNegotiation: true,
+    })
+    .build()
+  try {
+    await hub.start()
+    await hub.invoke('LeaveRoom', slug)
+  } finally {
+    hub.stop().catch(() => {})
+    useActiveGameStore.getState().clear(slug)
+  }
+}
 
 export function useGameHub() {
   const connectionRef = useRef<signalR.HubConnection | null>(null)
@@ -527,6 +549,7 @@ export function useGameHub() {
     // the hook itself — the router isn't accessible here.
     hub.on('RoomClosed', (payload: { slug: string; reason?: string }) => {
       if (!payload?.slug) return
+      useActiveGameStore.getState().clear(payload.slug)
       window.dispatchEvent(new CustomEvent('cv:room-closed', { detail: payload }))
       showToast({
         type: 'info',
@@ -663,15 +686,19 @@ export function useGameHub() {
   }, [ensureConnected])
 
   const leaveRoom = useCallback(async (slug: string) => {
-    if (connectionRef.current?.state !== signalR.HubConnectionState.Connected) {
-      // Already gone — just clear the store so the page can navigate cleanly.
-      useGameStore.getState().resetRoom()
-      return
+    // A disconnect does NOT free the seat (by design — refresh must keep
+    // it), so a Leave pressed while the hub was reconnecting used to just
+    // clear local state and leave the seat taken. Connect first.
+    try {
+      await ensureConnected()
+      await connectionRef.current!.invoke('LeaveRoom', slug)
+    } catch {
+      // Last resort: a one-shot connection.
+      await leaveGameRoomFromAnywhere(slug).catch(() => {})
     }
-    try { await connectionRef.current.invoke('LeaveRoom', slug) }
-    catch { /* swallow — disconnect path already removes us */ }
+    useActiveGameStore.getState().clear(slug)
     useGameStore.getState().resetRoom()
-  }, [])
+  }, [ensureConnected])
 
   const startQuiz = useCallback(async (slug: string) => {
     await ensureConnected()

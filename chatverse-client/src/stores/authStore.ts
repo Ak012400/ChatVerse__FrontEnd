@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import type { User } from '../types'
+import { useActiveGameStore } from './activeGameStore'
 
 interface AuthState {
   user:    User | null
@@ -26,6 +27,8 @@ export const useAuthStore = create<AuthState>()(
 
       clearAuth: () => {
         localStorage.removeItem('cv_token')
+        // "Still in a game" marker belongs to this account only.
+        useActiveGameStore.getState().clear()
         set({ user: null, token: null, isReady: true })
       },
 

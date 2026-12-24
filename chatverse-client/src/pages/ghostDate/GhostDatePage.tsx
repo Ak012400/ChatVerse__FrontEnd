@@ -69,6 +69,22 @@ export default function GhostDatePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeDate?.id, isConnected])
 
+  // Phase is derived from the clock, but nothing re-rendered the page when
+  // the clock crossed a boundary — the chat view stayed up after the 30
+  // minutes (sends then failed with "chat window just ended") until some
+  // unrelated update. Re-render exactly at the next boundary.
+  const [boundaryTick, setBoundaryTick] = useState(0)
+  useEffect(() => {
+    if (!activeDate || activeDate.outcome) return
+    const nowMs = Date.now()
+    const next = [activeDate.scheduledFor, activeDate.expiresAt, activeDate.decisionDeadline]
+      .map((iso) => new Date(iso).getTime())
+      .find((t) => t > nowMs)
+    if (next === undefined) return
+    const id = window.setTimeout(() => setBoundaryTick((n) => n + 1), Math.min(next - nowMs + 250, 2_000_000_000))
+    return () => window.clearTimeout(id)
+  }, [activeDate, boundaryTick])
+
   const phase = derivePhase(activeDate)
 
   const handleRegister = async () => {

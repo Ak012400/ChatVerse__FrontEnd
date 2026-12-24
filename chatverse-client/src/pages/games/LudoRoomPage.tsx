@@ -8,6 +8,7 @@ import { useResizableWidth } from '../../hooks/useResizableWidth'
 import { gamesApi } from '../../api'
 import { useGameHub, HubNotReadyError } from '../../hooks/useGameHub'
 import { useGameStore } from '../../stores/gameStore'
+import { useActiveGameStore } from '../../stores/activeGameStore'
 import { useAuthStore } from '../../stores/authStore'
 import { useToastStore } from '../../stores/toastStore'
 import Button from '../../components/ui/Button'
@@ -102,6 +103,7 @@ export default function LudoRoomPage() {
         const joinRes = await withRetry('join', () => gamesApi.join(slug, 'Player'))
         if (cancelled) return
         useGameStore.getState().setRole(joinRes.data.data?.assignedRole ?? 'Spectator')
+        useActiveGameStore.getState().setEntry({ slug, path: `/ludo/${slug}`, kind: 'ludo' })
         if (joinRes.data.data?.note) {
           showToast({ type: 'info', title: 'Audience', message: joinRes.data.data.note, duration: 3000 })
         }
@@ -127,6 +129,7 @@ export default function LudoRoomPage() {
           ? `${serverMsg} (HTTP ${statusCode ?? '?'})`
           : err?.message ?? 'unknown failure'
         console.error(`[LudoRoomPage] enter failed at "${step}":`, err)
+        if (step !== 'hub') useActiveGameStore.getState().clear(slug)
         setJoinError(`${step} step failed — ${reason}`)
         setJoining(false)
       }
