@@ -8,6 +8,7 @@ import { useToastStore } from '../../stores/toastStore'
 import { randomCall, useRandomCallStore } from '../../stores/randomCallStore'
 import { StreamVideo } from '../../components/call/RandomCallWidget'
 import { formatCallTime, useCallSeconds } from '../../lib/callTime'
+import { useModerationPolicy } from '../../lib/moderationPolicy'
 import IconButton from '../../components/ui/IconButton'
 
 /**
@@ -33,6 +34,8 @@ export default function VideoPage() {
 
   const isConnected = status === 'connected'
   const isSearching = status === 'searching'
+  // Copy must match what actually runs (server ModerationPolicy).
+  const moderation = useModerationPolicy()
 
   // Camera preview while on the page. Leaving the page only releases the
   // camera when no search / call is running — otherwise the call goes on.
@@ -112,7 +115,9 @@ export default function VideoPage() {
             </div>
             <h1 className="text-2xl font-semibold tracking-tight mb-2">Meet someone new</h1>
             <p className="text-sm text-white/55 mb-7 leading-relaxed">
-              We'll match you with another verified user. AI checks run on every session.
+              {moderation.randomVideo.nsfwScan
+                ? "We'll match you with another verified user. AI checks run on every session."
+                : "We'll match you with another user. Be respectful — you can skip or report anyone."}
             </p>
             <button
               onClick={() => randomCall.startMatching()}
