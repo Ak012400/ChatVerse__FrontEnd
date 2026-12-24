@@ -32,6 +32,10 @@ const HUB_URL =
     .replace('/api', '') + '/hubs/ghost-room'
 
 const sharedConnRef: { current: signalR.HubConnection | null } = { current: null }
+// Rooms we're inside, re-joined after an automatic reconnect: the new
+// connection id has no server-side group membership, so the room went
+// silent after any network blip until the user re-opened it.
+const joinedRooms = new Map<string, unknown[]>()
 const sharedConnPromiseRef: { current: Promise<void> | null } = { current: null }
 
 export function useGhostRoomHub() {
@@ -56,7 +60,14 @@ export function useGhostRoomHub() {
       .build()
 
     hub.onreconnecting(() => setConnState(signalR.HubConnectionState.Reconnecting))
-    hub.onreconnected(() => setConnState(signalR.HubConnectionState.Connected))
+    hub.onreconnected(() => {
+      setConnState(signalR.HubConnectionState.Connected)
+      for (const args of joinedRooms.values()) {
+        hub.invoke('JoinGhostRoom', ...args)
+          .then((st) => { if (st) useGhostRoomStore.getState().setRoomState(st) })
+          .catch(() => { /* next reconnect retries */ })
+      }
+    })
     hub.onclose(() => {
       setConnState(signalR.HubConnectionState.Disconnected)
       sharedConnRef.current = null
@@ -181,10 +192,16 @@ export function useGhostRoomHub() {
     // Lifecycle
     joinRoom: async (roomId: string, inviteCode?: string) => {
       const s = await safeInvoke<GhostRoomState>('JoinGhostRoom', roomId, inviteCode ?? null)
-      if (s) useGhostRoomStore.getState().setRoomState(s)
+      if (s) {
+        useGhostRoomStore.getState().setRoomState(s)
+        joinedRooms.set(roomId, [roomId, inviteCode ?? null])
+      }
       return s
     },
-    leaveRoom: (roomId: string) => safeInvoke('LeaveGhostRoom', roomId),
+    leaveRoom: (roomId: string) => {
+      joinedRooms.delete(roomId)
+      return safeInvoke('LeaveGhostRoom', roomId)
+    },
 
     // Matchmaker config — `autoPair` makes the room continuous-pair
     // (server pairs voyagers as they raise hands, no human picks).

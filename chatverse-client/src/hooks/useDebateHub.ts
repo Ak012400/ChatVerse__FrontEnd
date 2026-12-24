@@ -34,6 +34,10 @@ const HUB_URL =
     .replace('/api', '') + '/hubs/debate'
 
 const sharedConnRef: { current: signalR.HubConnection | null } = { current: null }
+// Rooms we're inside, re-joined after an automatic reconnect: the new
+// connection id has no server-side group membership, so the room went
+// silent after any network blip until the user re-opened it.
+const joinedRooms = new Map<string, unknown[]>()
 const sharedConnPromiseRef: { current: Promise<void> | null } = { current: null }
 
 export function useDebateHub() {
@@ -64,7 +68,14 @@ export function useDebateHub() {
       .build()
 
     hub.onreconnecting(() => setConnState(signalR.HubConnectionState.Reconnecting))
-    hub.onreconnected(() => setConnState(signalR.HubConnectionState.Connected))
+    hub.onreconnected(() => {
+      setConnState(signalR.HubConnectionState.Connected)
+      for (const args of joinedRooms.values()) {
+        hub.invoke('JoinDebateRoom', ...args)
+          .then((st) => { if (st) setRoomState(st) })
+          .catch(() => { /* next reconnect retries */ })
+      }
+    })
     hub.onclose(() => {
       setConnState(signalR.HubConnectionState.Disconnected)
       sharedConnRef.current = null
@@ -187,10 +198,16 @@ export function useDebateHub() {
     // Room lifecycle
     joinRoom: async (roomId: string) => {
       const state = await safeInvoke<DebateRoomState>('JoinDebateRoom', roomId)
-      if (state) setRoomState(state)
+      if (state) {
+        setRoomState(state)
+        joinedRooms.set(roomId, [roomId])
+      }
       return state
     },
-    leaveRoom: (roomId: string) => safeInvoke('LeaveDebateRoom', roomId),
+    leaveRoom: (roomId: string) => {
+      joinedRooms.delete(roomId)
+      return safeInvoke('LeaveDebateRoom', roomId)
+    },
     refresh: async (roomId: string) => {
       const state = await safeInvoke<DebateRoomState>('GetRoomState', roomId)
       if (state) setRoomState(state)

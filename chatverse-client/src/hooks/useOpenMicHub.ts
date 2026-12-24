@@ -22,6 +22,10 @@ const HUB_URL =
     .replace('/api', '') + '/hubs/open-mic'
 
 const sharedConnRef: { current: signalR.HubConnection | null } = { current: null }
+// Rooms we're inside, re-joined after an automatic reconnect: the new
+// connection id has no server-side group membership, so the room went
+// silent after any network blip until the user re-opened it.
+const joinedRooms = new Map<string, unknown[]>()
 const sharedConnPromiseRef: { current: Promise<void> | null } = { current: null }
 
 export function useOpenMicHub() {
@@ -50,7 +54,14 @@ export function useOpenMicHub() {
       .build()
 
     hub.onreconnecting(() => setConnState(signalR.HubConnectionState.Reconnecting))
-    hub.onreconnected(() => setConnState(signalR.HubConnectionState.Connected))
+    hub.onreconnected(() => {
+      setConnState(signalR.HubConnectionState.Connected)
+      for (const args of joinedRooms.values()) {
+        hub.invoke('JoinOpenMicRoom', ...args)
+          .then((st) => { if (st) setRoomState(st) })
+          .catch(() => { /* next reconnect retries */ })
+      }
+    })
     hub.onclose(() => {
       setConnState(signalR.HubConnectionState.Disconnected)
       sharedConnRef.current = null
@@ -157,10 +168,16 @@ export function useOpenMicHub() {
     // View
     joinRoom: async (roomId: string, inviteCode?: string) => {
       const s = await safeInvoke<OpenMicRoomState>('JoinOpenMicRoom', roomId, inviteCode ?? null)
-      if (s) setRoomState(s)
+      if (s) {
+        setRoomState(s)
+        joinedRooms.set(roomId, [roomId, inviteCode ?? null])
+      }
       return s
     },
-    leaveRoom: (roomId: string) => safeInvoke('LeaveOpenMicRoom', roomId),
+    leaveRoom: (roomId: string) => {
+      joinedRooms.delete(roomId)
+      return safeInvoke('LeaveOpenMicRoom', roomId)
+    },
     refresh: async (roomId: string) => {
       const s = await safeInvoke<OpenMicRoomState>('GetRoomState', roomId)
       if (s) setRoomState(s)

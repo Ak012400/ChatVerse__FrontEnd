@@ -20,6 +20,11 @@ const sharedStateSubscribers = new Set<(s: signalR.HubConnectionState) => void>(
 function broadcastConnState(s: signalR.HubConnectionState) {
   for (const fn of sharedStateSubscribers) fn(s)
 }
+// Rooms we're inside. An automatic reconnect gets a new connection id
+// with no group membership (and the server closes the old connection's
+// attendance), so we re-join these in onreconnected — otherwise the room
+// went silent after any network blip.
+const joinedRoomIds = new Set<string>()
 
 export function useMehfilHub() {
   const token = useAuthStore((s) => s.token)
@@ -52,7 +57,12 @@ export function useMehfilHub() {
       .build()
 
     hub.onreconnecting(() => setConnState(signalR.HubConnectionState.Reconnecting))
-    hub.onreconnected(() => setConnState(signalR.HubConnectionState.Connected))
+    hub.onreconnected(() => {
+      setConnState(signalR.HubConnectionState.Connected)
+      for (const roomId of joinedRoomIds) {
+        hub.invoke('JoinRoom', roomId).catch(() => { joinedRoomIds.delete(roomId) })
+      }
+    })
     hub.onclose(()        => setConnState(signalR.HubConnectionState.Disconnected))
 
     hub.on('RoomMessage', (m: RoomMessageEvent) => {
@@ -180,9 +190,12 @@ export function useMehfilHub() {
     },
     joinRoom: async (roomId: string): Promise<MehfilRoomCard> => {
       await ensureConnected()
-      return sharedConnectionRef.current!.invoke<MehfilRoomCard>('JoinRoom', roomId)
+      const card = await sharedConnectionRef.current!.invoke<MehfilRoomCard>('JoinRoom', roomId)
+      joinedRoomIds.add(roomId)
+      return card
     },
     leaveRoom: async (roomId: string): Promise<{ ok: boolean }> => {
+      joinedRoomIds.delete(roomId)
       await ensureConnected()
       return sharedConnectionRef.current!.invoke<{ ok: boolean }>('LeaveRoom', roomId)
     },

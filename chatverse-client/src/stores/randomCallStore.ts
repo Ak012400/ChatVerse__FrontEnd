@@ -302,6 +302,12 @@ export const randomCall = {
     }
     try { await pc.addIceCandidate(parsed) } catch { /* stale candidate */ }
   },
+  /** Server refused to queue us (e.g. trust score too low). */
+  onMatchRejected(reason: string) {
+    if (get().status !== 'searching') return
+    toast({ type: 'warning', title: "Can't start matching", message: reason || 'Please try again later.', duration: 4000 })
+    finish({ notifyPartner: false, releaseMedia: !pageMounted })
+  },
   onPartnerLeft() {
     if (get().status !== 'connected') return
     toast({ type: 'warning', title: 'Disconnected', message: 'Partner left the call.', duration: 2500 })
