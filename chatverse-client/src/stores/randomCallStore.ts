@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { useToastStore } from './toastStore'
 import { startNsfwSelfScan } from '../lib/nsfwSelfScan'
+import { loadModerationPolicy } from '../lib/moderationPolicy'
 
 // ============================================================
 //  Random 1-on-1 video — app-level call session.
@@ -110,7 +111,20 @@ function finish(opts: { notifyPartner: boolean; releaseMedia: boolean; fireAndFo
 
 function startSafetyScan() {
   stopScan?.()
-  stopScan = startNsfwSelfScan(
+  stopScan = null
+  // Switched by the server's ModerationPolicy
+  // (Moderation__RandomVideo__NsfwScan) — off for 1-on-1 by default.
+  const sessionAtStart = get().sessionId
+  loadModerationPolicy().then((policy) => {
+    if (!policy.randomVideo.nsfwScan) return
+    // Call may have ended (or moved on) while the policy was loading.
+    if (get().status !== 'connected' || get().sessionId !== sessionAtStart || stopScan) return
+    stopScan = startScanNow()
+  })
+}
+
+function startScanNow() {
+  return startNsfwSelfScan(
     () => get().localStream?.getVideoTracks()[0],
     () => {
       toast({ type: 'danger', title: 'Call ended', message: 'Inappropriate content detected on your camera.', duration: 5000 })

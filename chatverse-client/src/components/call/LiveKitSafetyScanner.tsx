@@ -7,6 +7,7 @@ import { useToastStore } from '../../stores/toastStore'
 import { randomGroupApi } from '../../api'
 import { startNsfwSelfScan } from '../../lib/nsfwSelfScan'
 import { markCallEndIntentional } from '../../lib/callSession'
+import { useModerationPolicy } from '../../lib/moderationPolicy'
 
 /**
  * NSFW self-scan for random group calls, mounted inside AppLayout's
@@ -22,8 +23,11 @@ export default function LiveKitSafetyScanner() {
   const connectionState = useConnectionState()
   const selfId = useAuthStore((s) => s.user?.userId)
 
+  // Switched by the server's ModerationPolicy
+  // (Moderation__RandomGroupVideo__NsfwScan, on by default).
+  const policy = useModerationPolicy()
   const roomName = call?.kind === 'random-group' ? call.roomName : null
-  const active = !!roomName && connectionState === ConnectionState.Connected
+  const active = !!roomName && connectionState === ConnectionState.Connected && policy.randomGroupVideo.nsfwScan
 
   useEffect(() => {
     if (!active || !roomName) return

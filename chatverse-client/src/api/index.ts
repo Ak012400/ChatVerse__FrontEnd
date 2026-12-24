@@ -115,6 +115,12 @@ export const dmsApi = {
     api.post(`/dms/${otherUserId}`, { content }),
 }
 
+export const moderationApi = {
+  /** Per-surface moderation switches the browser needs (NSFW self-scan
+   *  on/off). Backed by ModerationPolicy on the server. */
+  policy: () => api.get('/moderation/policy'),
+}
+
 export const iceApi = {
   /** RTCPeerConnection config — STUN + TURN if available. Server-side
    *  so we can rotate credentials without a frontend release. */
