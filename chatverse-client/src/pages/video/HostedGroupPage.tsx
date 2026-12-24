@@ -62,6 +62,9 @@ export default function HostedGroupPage() {
   // 1. Push
   useEffect(() => {
     if (!conn) return
+    // Re-mount after navigating away and back: the store already holds
+    // this exact call — don't overwrite it (that reset the call timer).
+    if (useActiveCallStore.getState().call?.token === conn.token) return
     setCall({
       kind: 'hosted',
       roomName: conn.roomName,
@@ -284,7 +287,7 @@ function HostedGroupUI({
   onLeave: () => void
 }) {
   const room = useRoomContext()
-  const { localParticipant } = useLocalParticipant()
+  const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant()
   const participants = useParticipants()
   // See RandomGroupPage for the rationale — withPlaceholder ensures every
   // connected participant gets a grid tile even before/without a camera
@@ -299,8 +302,11 @@ function HostedGroupUI({
   )
   const selfTrack = tracks.find((t) => t.participant.isLocal)
   const remoteTracks = tracks.filter((t) => !t.participant.isLocal)
-  const [micOn, setMicOn] = useState(true)
-  const [camOn, setCamOn] = useState(true)
+  // Read live from the participant (not local state) so the buttons stay
+  // true to the real track state — e.g. after muting from the floating
+  // mini-call on another page and coming back, or via push-to-talk.
+  const micOn = isMicrophoneEnabled
+  const camOn = isCameraEnabled
   const [copied, setCopied] = useState(false)
 
   // Captions + TTS wire-up — same hooks as DirectCallPage.
@@ -345,18 +351,16 @@ function HostedGroupUI({
   const toggleMic = async () => {
     const next = !micOn
     await localParticipant.setMicrophoneEnabled(next)
-    setMicOn(next)
   }
 
   // Push-to-talk — opt-in walkie-talkie mic. See RandomGroupPage / hook
   // docstring. Keeps `micOn` state synchronised so the mic button icon
   // tracks reality whether the user holds the key or taps the button.
-  const ptt = usePushToTalk({ enabled: true, onMicChange: setMicOn })
+  const ptt = usePushToTalk({ enabled: true })
 
   const toggleCam = async () => {
     const next = !camOn
     await localParticipant.setCameraEnabled(next)
-    setCamOn(next)
   }
 
   const leave = async () => {

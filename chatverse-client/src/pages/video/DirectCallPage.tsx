@@ -30,6 +30,8 @@ import { directCallApi, usersApi } from '../../api'
 import { useChatHub } from '../../hooks/useChatHub'
 import { useToastStore } from '../../stores/toastStore'
 import { useActiveCallStore } from '../../stores/activeCallStore'
+import { formatCallTime, useCallSeconds } from '../../lib/callTime'
+import { cancelOutgoingInvite, latestPendingOutgoing, takePendingOutgoing } from '../../lib/outgoingCalls'
 import Button from '../../components/ui/Button'
 import IconButton from '../../components/ui/IconButton'
 import Input from '../../components/ui/Input'
@@ -58,7 +60,16 @@ export default function DirectCallPage() {
   const activeCall = useActiveCallStore((s) => s.call)
   const endCall = useActiveCallStore((s) => s.endCall)
 
-  const [state, setState] = useState<CallState>({ kind: 'idle' })
+  const [state, setState] = useState<CallState>(() => {
+    // Came back to this page while our invite is still ringing → keep
+    // showing "Ringing…" instead of the empty form.
+    const p = latestPendingOutgoing()
+    return p
+      ? { kind: 'inviting', targetUserId: p.targetUserId, inviteId: p.inviteId, roomName: p.roomName }
+      : { kind: 'idle' }
+  })
+  const stateRef = useRef(state)
+  useEffect(() => { stateRef.current = state }, [state])
   const [targetInput, setTargetInput] = useState('')
   const [inviteMessage, setInviteMessage] = useState('')
   const [searchHits, setSearchHits] = useState<UserSearchHit[]>([])
@@ -100,8 +111,11 @@ export default function DirectCallPage() {
     // Clear the location state so a hard refresh doesn't replay auto-join.
     window.history.replaceState({}, '')
     return () => { cancelled = true }
+    // Keyed on the navigation, not on mount: accepting a new call while
+    // this page is already open navigates to the SAME path, so the page
+    // doesn't re-mount — before, the new call was silently never joined.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [location.key])
 
   useEffect(() => {
     if (picked) return
@@ -134,6 +148,14 @@ export default function DirectCallPage() {
     }
 
     const onCallAccepted = async (payload: { inviteId: string; roomName: string }) => {
+      // Only join for an invite WE sent and haven't cancelled, or one we
+      // accepted from this page's own incoming overlay. (Callees coming
+      // from IncomingCallModal auto-join via navigation state instead.)
+      const cur = stateRef.current
+      const mine =
+        takePendingOutgoing(payload.inviteId) ||
+        (cur.kind === 'incoming' && cur.inviteId === payload.inviteId)
+      if (!mine) return
       try {
         setState({ kind: 'connecting', roomName: payload.roomName })
         const res = await directCallApi.token(payload.roomName)
@@ -196,7 +218,11 @@ export default function DirectCallPage() {
     setState({ kind: 'idle' })
   }
 
-  const handleHangUpInvite = async () => { setState({ kind: 'idle' }) }
+  const handleHangUpInvite = async () => {
+    // Forget the invite so a late "accept" doesn't pull us into the call.
+    cancelOutgoingInvite(state.kind === 'inviting' ? state.inviteId : undefined)
+    setState({ kind: 'idle' })
+  }
   const handleEndCall = () => { setState({ kind: 'idle' }) }
 
   // Track whether the user pressed "Leave" themselves vs LiveKit dropping
@@ -251,6 +277,9 @@ export default function DirectCallPage() {
   // 1. Push: local in-call → global
   useEffect(() => {
     if (state.kind !== 'in-call') return
+    // Re-mount after navigating away and back: the store already holds
+    // this exact call — don't overwrite it (that reset the call timer).
+    if (useActiveCallStore.getState().call?.token === state.token) return
     setCall({
       kind: 'direct',
       roomName: state.roomName,
@@ -465,7 +494,10 @@ function DirectCallUI({
 }) {
   const navigate = useNavigate()
   const room = useRoomContext()
-  const { localParticipant } = useLocalParticipant()
+  // mic/cam state is read live from the participant (not local state),
+  // so muting from the floating mini-call on another page is reflected
+  // when you come back.
+  const { localParticipant, isMicrophoneEnabled: micOn, isCameraEnabled: camOn } = useLocalParticipant()
   // Same placeholder dance as RandomGroupPage — without `withPlaceholder`,
   // a participant who just joined but hasn't finished publishing their
   // camera yet would be invisible, so 1-on-1 calls flicker between
@@ -481,9 +513,10 @@ function DirectCallUI({
   // (which the server sets to the user's chatverse user id).
   const selfTrack = tracks.find((t) => t.participant.isLocal)
   const remoteTracks = tracks.filter((t) => !t.participant.isLocal)
-  const [micOn, setMicOn] = useState(true)
-  const [camOn, setCamOn] = useState(true)
-  const [callSeconds, setCallSeconds] = useState(0)
+  // Timer from the call's real start, so it doesn't restart at 00:00
+  // every time this page re-mounts.
+  const startedAt = useActiveCallStore((s) => s.call?.startedAt)
+  const callSeconds = useCallSeconds(startedAt)
   const [isReconnecting, setIsReconnecting] = useState(false)
 
   // Subscribe to room-level reconnect events so we can show a translucent
@@ -504,13 +537,6 @@ function DirectCallUI({
       room.off('connectionStateChanged', handleStateChange)
     }
   }, [room, onReconnecting, onReconnected])
-
-  // Wall-clock duration display so the user can see how long the call
-  // has been running — also a useful sanity check if calls feel short.
-  useEffect(() => {
-    const t = window.setInterval(() => setCallSeconds((s) => s + 1), 1000)
-    return () => window.clearInterval(t)
-  }, [])
 
   // ── Live captions (Phase A) ─────────────────────────────────
   //  Speaker side: Web Speech transcribes the local mic and forwards
@@ -591,19 +617,18 @@ function DirectCallUI({
     selfId,
   })
 
-  const toggleMic = async () => { const n = !micOn; await localParticipant.setMicrophoneEnabled(n); setMicOn(n) }
-  const toggleCam = async () => { const n = !camOn; await localParticipant.setCameraEnabled(n); setCamOn(n) }
+  const toggleMic = async () => { await localParticipant.setMicrophoneEnabled(!micOn) }
+  const toggleCam = async () => { await localParticipant.setCameraEnabled(!camOn) }
   const leave = async () => { await room.disconnect(); onLeave(); navigate('/video') }
 
-  const mm = String(Math.floor(callSeconds / 60)).padStart(2, '0')
-  const ss = String(callSeconds % 60).padStart(2, '0')
+  const callTime = formatCallTime(callSeconds)
 
   return (
     <div className="relative h-full bg-black text-white">
       <header className="absolute top-0 inset-x-0 z-20 px-5 py-3 flex items-center justify-between bg-gradient-to-b from-black/70 to-transparent">
         <div className="text-xs font-medium tracking-tight flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-[var(--color-success)] animate-pulse" />
-          Direct call · {mm}:{ss}
+          Direct call · {callTime}
         </div>
         <div className="text-[10px] text-white/40 font-mono">{roomName}</div>
       </header>

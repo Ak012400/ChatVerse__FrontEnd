@@ -4,6 +4,7 @@ import { Phone, PhoneOff, Users, ChevronDown, ChevronUp } from 'lucide-react'
 
 import { useCallStore, type IncomingCall } from '../../stores/callStore'
 import { useChatHub } from '../../hooks/useChatHub'
+import { endAllCalls } from '../../lib/callSession'
 import Avatar from '../ui/Avatar'
 
 const INVITE_TTL_SECS = 60
@@ -123,6 +124,10 @@ export default function IncomingCallModal() {
       declineCall(other.inviteId).catch(() => { /* silent */ })
     }
     clearAllIncoming()
+    // Already in a call? Hang that one up first. LiveKit ignores a new
+    // token while it's still connected ("already connected"), so without
+    // this the accepted call showed its UI but you stayed in the OLD room.
+    endAllCalls()
     acceptCall(c.inviteId)
     navigate(`/video/invite`, { state: { roomName: c.roomName, inviteId: c.inviteId } })
   }

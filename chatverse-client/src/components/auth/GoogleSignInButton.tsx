@@ -35,7 +35,10 @@ export default function GoogleSignInButton({ redirectTo = '/chat' }: Props) {
 
   const hiddenWrapRef = useRef<HTMLDivElement>(null)
   const [busy, setBusy] = useState(false)
-  const clientIdSet = !!import.meta.env.VITE_GOOGLE_CLIENT_ID
+  // A "YOUR_…" placeholder counts as not configured (same rule as App.tsx,
+  // which then doesn't mount GoogleOAuthProvider at all).
+  const rawClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
+  const clientIdSet = !!rawClientId && !rawClientId.startsWith('YOUR_')
 
   const handleSuccess = async (resp: CredentialResponse) => {
     if (!resp.credential) {

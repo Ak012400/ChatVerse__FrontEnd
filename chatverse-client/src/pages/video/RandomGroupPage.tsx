@@ -16,7 +16,6 @@ import AllParticipantsGrid from '../../components/call/AllParticipantsGrid'
 import DraggableSelfTile from '../../components/call/DraggableSelfTile'
 import { groupRoomOptions } from '../../lib/livekitOptions'
 import { Track } from 'livekit-client'
-import * as nsfwjs from 'nsfwjs'
 import '@livekit/components-styles'
 
 import { randomGroupApi } from '../../api'
@@ -102,6 +101,10 @@ export default function RandomGroupPage() {
   // 1. Push
   useEffect(() => {
     if (!joinData) return
+    // Re-mount after navigating away and back: the store already holds
+    // this exact call — don't overwrite it (that reset the call timer and
+    // the participant label).
+    if (useActiveCallStore.getState().call?.token === joinData.token) return
     setCall({
       kind: 'random-group',
       roomName: joinData.roomName,
@@ -221,7 +224,7 @@ function GroupRoomUI({
   const navigate = useNavigate()
   const { showToast } = useToastStore()
   const room = useRoomContext()
-  const { localParticipant } = useLocalParticipant()
+  const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant()
   const participants = useParticipants()
   // ⚠ CRITICAL: `withPlaceholder: true` MUST be set so that every connected
   //   participant gets a tile in the grid even if they haven't published a
@@ -244,8 +247,11 @@ function GroupRoomUI({
   const selfTrack = tracks.find((t) => t.participant.isLocal)
   const remoteTracks = tracks.filter((t) => !t.participant.isLocal)
 
-  const [micOn, setMicOn] = useState(true)
-  const [camOn, setCamOn] = useState(true)
+  // Read live from the participant (not local state) so the buttons stay
+  // true to the real track state — e.g. after muting from the floating
+  // mini-call on another page and coming back, or via push-to-talk.
+  const micOn = isMicrophoneEnabled
+  const camOn = isCameraEnabled
   const localVideoRef = useRef<HTMLVideoElement | null>(null)
 
   // Live captions wire-up — same hooks as DirectCallPage. Uses the
@@ -292,19 +298,17 @@ function GroupRoomUI({
   const toggleMic = async () => {
     const next = !micOn
     await localParticipant.setMicrophoneEnabled(next)
-    setMicOn(next)
   }
 
   // Push-to-talk — when the user has flipped on PTT in CallSettings, the
   // hook owns the mic: starts muted, holds-on-key. onMicChange keeps the
   // visual mic button accurate. `enabled=true` because we're already
   // inside the in-call sub-component (localParticipant always present).
-  const ptt = usePushToTalk({ enabled: true, onMicChange: setMicOn })
+  const ptt = usePushToTalk({ enabled: true })
 
   const toggleCam = async () => {
     const next = !camOn
     await localParticipant.setCameraEnabled(next)
-    setCamOn(next)
   }
 
   const leave = async () => {
@@ -313,93 +317,11 @@ function GroupRoomUI({
     navigate('/video')
   }
 
-  /* ─── NSFW self-scan loop — see VideoPage for false-positive rationale.
-   * Same two-gate guard applied here: 0.92 per-frame threshold AND
-   * three consecutive flagged frames before auto-removal. Without this
-   * pair, innocent face video was being kicked at the ~25s mark in
-   * production due to skin-tone false positives. */
-  useEffect(() => {
-    let stopped = false
-    let interval: number | null = null
-    let model: any = null
-    let consecutiveBad = 0
-    let lastBad: { className: string; probability: number } | null = null
-    const FRAME_THRESHOLD = 0.92
-    const CONSECUTIVE_REQUIRED = 3
-    const SCAN_INTERVAL_MS = 4000
-
-    const start = async () => {
-      try {
-        model = await nsfwjs.load()
-      } catch (err) {
-        console.warn('nsfwjs load failed — skipping self-scan', err)
-        return
-      }
-
-      interval = window.setInterval(async () => {
-        if (stopped || !model) return
-
-        // Pull the local camera track and snapshot a frame.
-        const cam = localParticipant.getTrackPublication(Track.Source.Camera)
-        const videoEl: HTMLVideoElement | undefined =
-          cam?.track?.attachedElements?.[0] as HTMLVideoElement | undefined
-        if (!videoEl || videoEl.readyState < 2) return
-
-        const canvas = document.createElement('canvas')
-        canvas.width = 224
-        canvas.height = 224
-        const ctx = canvas.getContext('2d')
-        if (!ctx) return
-        ctx.drawImage(videoEl, 0, 0, 224, 224)
-
-        try {
-          const preds = await model.classify(canvas)
-          const bad = preds.find(
-            (p: { className: string; probability: number }) =>
-              ['Porn', 'Hentai'].includes(p.className) && p.probability > FRAME_THRESHOLD,
-          )
-          if (bad) {
-            consecutiveBad++
-            lastBad = bad
-            console.warn(`[nsfw] frame ${consecutiveBad}/${CONSECUTIVE_REQUIRED} flagged as ${bad.className} (${(bad.probability * 100).toFixed(0)}%)`)
-            if (consecutiveBad >= CONSECUTIVE_REQUIRED) {
-              stopped = true
-              if (interval) window.clearInterval(interval)
-              showToast({
-                type: 'danger',
-                title: 'Removed',
-                message: 'Inappropriate content detected on your camera.',
-                duration: 5000,
-              })
-              await randomGroupApi.report({
-                roomName,
-                violatorUserId: currentUserId,
-                selfReport: true,
-                label: lastBad!.className,
-                confidence: lastBad!.probability,
-              })
-              await leave()
-            }
-          } else {
-            if (consecutiveBad > 0) {
-              console.log(`[nsfw] streak reset (${consecutiveBad} → 0)`)
-              consecutiveBad = 0
-              lastBad = null
-            }
-          }
-        } catch {
-          /* ignore individual frame errors */
-        }
-      }, SCAN_INTERVAL_MS)
-    }
-
-    start()
-    return () => {
-      stopped = true
-      if (interval) window.clearInterval(interval)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [localParticipant, roomName, currentUserId])
+  /* ─── NSFW self-scan: moved to components/call/LiveKitSafetyScanner,
+   * mounted in AppLayout. It used to run here and read frames from this
+   * page's video tile, so it stopped as soon as the user opened another
+   * page while staying in the group — now it runs for the whole call.
+   * Same thresholds (0.92 per frame, 3 consecutive frames). */
 
   /* ─── Peer report — flag for review, don't auto-kick ─── */
   const reportPeer = async (violatorUserId: string) => {

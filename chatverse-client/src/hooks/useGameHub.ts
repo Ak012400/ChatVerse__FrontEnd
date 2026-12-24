@@ -32,6 +32,11 @@ export class HubNotReadyError extends Error {
 import { useAuthStore } from '../stores/authStore'
 import { useToastStore } from '../stores/toastStore'
 import { useGameStore } from '../stores/gameStore'
+// Static import: the old `require()` calls don't exist in a Vite/ESM
+// browser bundle — they threw "require is not defined" (swallowed by the
+// try/catch), so game invites and "room closed" never reached the
+// notification center.
+import { useNotificationStore } from '../stores/notificationStore'
 import type {
   GameRoomSnapshot,
   QuizQuestionPublic,
@@ -497,8 +502,6 @@ export function useGameHub() {
       // 2) Also log it in the persistent notification center so the
       //    user can find it later if they dismissed the toast.
       try {
-        const { useNotificationStore } = require('../stores/notificationStore') as
-          typeof import('../stores/notificationStore')
         useNotificationStore.getState().add({
           type: 'game-invite',
           title: `${invite.fromUsername} invited you`,
@@ -539,8 +542,6 @@ export function useGameHub() {
         duration: 4000,
       })
       try {
-        const { useNotificationStore } = require('../stores/notificationStore') as
-          typeof import('../stores/notificationStore')
         useNotificationStore.getState().add({
           type: 'room-closed',
           title: 'Room closed',
