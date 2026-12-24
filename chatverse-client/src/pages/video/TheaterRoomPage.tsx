@@ -13,7 +13,7 @@ import {
 import { Track } from 'livekit-client'
 import '@livekit/components-styles'
 
-import { theaterApi, usersApi } from '../../api'
+import { theaterApi } from '../../api'
 import { useToastStore } from '../../stores/toastStore'
 import { useAuthStore } from '../../stores/authStore'
 import { useChatHub } from '../../hooks/useChatHub'
@@ -387,7 +387,14 @@ function TheaterUI({ roomName }: { roomName: string }) {
   //   theater mount.
   const [manageOpen, setManageOpen] = useState(false)
   const [participantUserIds, setParticipantUserIds] = useState<string[]>([])
-  const [participantNames, setParticipantNames] = useState<Record<string, string>>({})
+  // Display names come straight from the LiveKit room (the server mints
+  // each token with the username as the participant name and the user id
+  // as identity). The old code called `usersApi.byId`, which doesn't
+  // exist on the API client or the backend — it threw, the catch
+  // swallowed it, and the drawer only ever showed bare UUIDs.
+  const participantNames: Record<string, string> = Object.fromEntries(
+    participants.map((p) => [p.identity, p.name || p.identity]),
+  )
   const [manageLoading, setManageLoading] = useState(false)
 
   const refreshParticipants = async () => {
@@ -403,23 +410,8 @@ function TheaterUI({ roomName }: { roomName: string }) {
     const conn = getConnection()
     if (!conn) return
 
-    const onList = async (payload: { userIds?: string[] }) => {
-      const ids = payload?.userIds ?? []
-      setParticipantUserIds(ids)
-      // Best-effort name lookup so the drawer doesn't show bare UUIDs.
-      // We only fetch names we don't already have cached.
-      const missing = ids.filter((id) => !participantNames[id] && id !== myId)
-      if (missing.length === 0) return
-      try {
-        const results = await Promise.all(
-          missing.map((id) => usersApi.byId(id).then((r) => [id, r.data?.data?.username ?? id] as const).catch(() => [id, id] as const)),
-        )
-        setParticipantNames((prev) => {
-          const next = { ...prev }
-          for (const [id, name] of results) next[id] = name
-          return next
-        })
-      } catch { /* ignore */ }
+    const onList = (payload: { userIds?: string[] }) => {
+      setParticipantUserIds(payload?.userIds ?? [])
     }
 
     const onDelta = (payload: { joinedUserId?: string; leftUserId?: string }) => {

@@ -1,17 +1,136 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Mic, MicOff, Video as VideoIcon, VideoOff, PhoneOff, Maximize2 } from 'lucide-react'
-import { useLocalParticipant, useRoomContext, useParticipants } from '@livekit/components-react'
+import {
+  Mic, MicOff, Video as VideoIcon, VideoOff, PhoneOff, Maximize2, ChevronDown, ChevronUp,
+} from 'lucide-react'
+import {
+  useLocalParticipant, useRoomContext, useParticipants, useConnectionState, useTracks, VideoTrack,
+} from '@livekit/components-react'
+import { ConnectionState, Track } from 'livekit-client'
 import { useActiveCallStore } from '../../stores/activeCallStore'
+import { randomGroupApi } from '../../api'
+import { formatCallTime, useCallSeconds } from '../../lib/callTime'
+
+// ─────────────────────────────────────────────────────────────────
+//  MiniCallCard — the floating "you're still in a call" card that sits
+//  in the corner of EVERY page while a call runs and you're not on the
+//  call's own page. Shows the other person's video, a live timer, and
+//  mic / camera / hang-up controls; tapping the video goes back to the
+//  full call. Collapsible to a slim pill so it never blocks the page.
+//  Shared by the LiveKit widget below and RandomCallWidget.
+// ─────────────────────────────────────────────────────────────────
+
+export function MiniCallCard({
+  label,
+  timeText,
+  statusText,
+  tone = 'live',
+  video,
+  placeholder,
+  micOn,
+  camOn,
+  onToggleMic,
+  onToggleCam,
+  onHangUp,
+  hangUpLabel = 'End call',
+  onReturn,
+}: {
+  label: string
+  timeText?: string
+  statusText?: string
+  tone?: 'live' | 'pending'
+  video?: React.ReactNode
+  placeholder?: string
+  micOn?: boolean
+  camOn?: boolean
+  onToggleMic?: () => void
+  onToggleCam?: () => void
+  onHangUp: () => void
+  hangUpLabel?: string
+  onReturn: () => void
+}) {
+  const [collapsed, setCollapsed] = useState(false)
+
+  const ctlBtn = (on: boolean) =>
+    [
+      'w-8 h-8 shrink-0 rounded-full inline-flex items-center justify-center transition-colors',
+      on ? 'text-white hover:bg-white/15' : 'bg-[var(--color-danger)] text-white',
+    ].join(' ')
+
+  return (
+    <div
+      className="fixed bottom-20 right-3 sm:bottom-5 sm:right-5 z-[100] w-52 sm:w-64 rounded-xl overflow-hidden bg-black/90 backdrop-blur-md border border-white/10 shadow-2xl text-white"
+      role="region"
+      aria-label="Active call"
+    >
+      {!collapsed && (
+        <button
+          onClick={onReturn}
+          className="relative block w-full aspect-video bg-black group"
+          title="Return to call"
+        >
+          {video ?? (
+            <div className="absolute inset-0 flex items-center justify-center px-3 text-center text-[11px] text-white/60">
+              {placeholder}
+            </div>
+          )}
+          <span className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors" />
+          <Maximize2 size={14} className="absolute top-2 right-2 text-white/80 drop-shadow" />
+        </button>
+      )}
+
+      <div className="flex items-center gap-1 pl-2.5 pr-1 py-1.5">
+        <button onClick={onReturn} className="flex-1 min-w-0 text-left" title="Return to call">
+          <span className="flex items-center gap-1.5">
+            <span
+              className={[
+                'w-2 h-2 shrink-0 rounded-full animate-pulse',
+                tone === 'live' ? 'bg-emerald-400' : 'bg-amber-400',
+              ].join(' ')}
+            />
+            <span className="text-xs font-medium truncate">{label}</span>
+          </span>
+          <span className="block text-[10px] text-white/60 font-mono truncate">
+            {statusText ?? timeText ?? ''}
+          </span>
+        </button>
+
+        {onToggleMic && (
+          <button onClick={onToggleMic} className={ctlBtn(!!micOn)} aria-label={micOn ? 'Mute' : 'Unmute'} title={micOn ? 'Mute' : 'Unmute'}>
+            {micOn ? <Mic size={14} /> : <MicOff size={14} />}
+          </button>
+        )}
+        {onToggleCam && (
+          <button onClick={onToggleCam} className={ctlBtn(!!camOn)} aria-label={camOn ? 'Camera off' : 'Camera on'} title={camOn ? 'Camera off' : 'Camera on'}>
+            {camOn ? <VideoIcon size={14} /> : <VideoOff size={14} />}
+          </button>
+        )}
+        <button
+          onClick={onHangUp}
+          className="w-8 h-8 shrink-0 rounded-full bg-[var(--color-danger)] hover:bg-[#dc2626] text-white inline-flex items-center justify-center"
+          aria-label={hangUpLabel}
+          title={hangUpLabel}
+        >
+          <PhoneOff size={14} />
+        </button>
+        <button
+          onClick={() => setCollapsed((c) => !c)}
+          className="w-6 h-8 shrink-0 rounded-full inline-flex items-center justify-center text-white/60 hover:text-white"
+          aria-label={collapsed ? 'Show call video' : 'Hide call video'}
+          title={collapsed ? 'Show video' : 'Hide video'}
+        >
+          {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
+      </div>
+    </div>
+  )
+}
 
 /**
- * Floating mini-call widget — appears at the bottom-right of every
- * page WHEN there's an active call AND the user has navigated away
- * from the call's "home" route. Lets them keep mic / cam controls and
- * pop back to the full UI without dropping the connection.
- *
- * Must be rendered INSIDE the LiveKitRoom mount (in AppLayout) so the
- * useRoomContext / useLocalParticipant hooks resolve.
+ * LiveKit call widget (direct / random-group / hosted). Rendered INSIDE
+ * AppLayout's <LiveKitRoom>, so the room hooks resolve. Audio keeps
+ * playing through AppLayout's <RoomAudioRenderer>; this only adds the
+ * picture + controls.
  */
 export default function FloatingCallWidget() {
   const navigate = useNavigate()
@@ -20,108 +139,46 @@ export default function FloatingCallWidget() {
   const endCall = useActiveCallStore((s) => s.endCall)
 
   const room = useRoomContext()
-  const { localParticipant } = useLocalParticipant()
+  const { localParticipant, isMicrophoneEnabled, isCameraEnabled } = useLocalParticipant()
   const participants = useParticipants()
+  const connectionState = useConnectionState()
+  const cameraTracks = useTracks([Track.Source.Camera], { onlySubscribed: true })
+  const remoteCam = cameraTracks.find((t) => !t.participant.isLocal)
 
-  const [micOn, setMicOn] = useState(true)
-  const [camOn, setCamOn] = useState(true)
-  const [seconds, setSeconds] = useState(0)
-
-  // Wall-clock timer so users can see they're still connected. Resets
-  // whenever a new call starts (call.startedAt change).
-  useEffect(() => {
-    if (!call) return
-    setSeconds(Math.floor((Date.now() - call.startedAt) / 1000))
-    const t = window.setInterval(() => {
-      setSeconds(Math.floor((Date.now() - call.startedAt) / 1000))
-    }, 1000)
-    return () => window.clearInterval(t)
-  }, [call?.startedAt, call])
-
-  // Keep our local toggle state in sync with the participant — covers
-  // edge cases like another tab hanging up our mic via a different
-  // event path.
-  useEffect(() => {
-    setMicOn(localParticipant.isMicrophoneEnabled)
-    setCamOn(localParticipant.isCameraEnabled)
-  }, [localParticipant.isMicrophoneEnabled, localParticipant.isCameraEnabled])
+  const seconds = useCallSeconds(call?.startedAt)
 
   if (!call) return null
-  // We're already on the call page — let the page own the controls.
+  // On the call's own page the page owns the controls.
   if (pathname === call.returnPath) return null
-  // Theater room is technically a call but its own page handles full
-  // UX even when navigated away briefly; skip the floating widget
-  // there to avoid double-stacked controls during transitions.
 
-  const toggleMic = async () => {
-    const next = !micOn
-    await localParticipant.setMicrophoneEnabled(next)
-    setMicOn(next)
-  }
-  const toggleCam = async () => {
-    const next = !camOn
-    await localParticipant.setCameraEnabled(next)
-    setCamOn(next)
-  }
   const hangUp = async () => {
+    if (call.kind === 'random-group') {
+      randomGroupApi.leave(call.roomName).catch(() => { /* best effort */ })
+    }
     try { await room.disconnect() } catch { /* ignore */ }
     endCall()
   }
-  const returnToCall = () => navigate(call.returnPath)
 
-  const mm = String(Math.floor(seconds / 60)).padStart(2, '0')
-  const ss = String(seconds % 60).padStart(2, '0')
+  const statusText =
+    connectionState === ConnectionState.Reconnecting ? 'Reconnecting…'
+    : connectionState === ConnectionState.Connecting ? 'Connecting…'
+    : undefined
+  const others = Math.max(0, participants.length - 1)
 
   return (
-    <div
-      className="fixed bottom-20 right-3 sm:bottom-5 sm:right-5 z-[100] flex items-center gap-2 bg-black/85 backdrop-blur-md border border-white/10 rounded-full pl-2 pr-1 py-1 shadow-2xl"
-      role="region"
-      aria-label="Active call controls"
-    >
-      <button
-        onClick={returnToCall}
-        className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-full hover:bg-white/10 transition-colors text-white text-xs"
-        title="Return to call"
-      >
-        <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-        <span className="font-medium">{call.label ?? `${call.kind} call`}</span>
-        <span className="font-mono text-[11px] text-white/70">{mm}:{ss}</span>
-        <span className="text-[10px] text-white/50">· {participants.length}</span>
-        <Maximize2 size={11} className="text-white/60" />
-      </button>
-
-      <button
-        onClick={toggleMic}
-        className={[
-          'w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors',
-          micOn ? 'text-white hover:bg-white/15' : 'bg-[var(--color-danger)] text-white',
-        ].join(' ')}
-        aria-label={micOn ? 'Mute' : 'Unmute'}
-        title={micOn ? 'Mute' : 'Unmute'}
-      >
-        {micOn ? <Mic size={14} /> : <MicOff size={14} />}
-      </button>
-
-      <button
-        onClick={toggleCam}
-        className={[
-          'w-8 h-8 rounded-full inline-flex items-center justify-center transition-colors',
-          camOn ? 'text-white hover:bg-white/15' : 'bg-[var(--color-danger)] text-white',
-        ].join(' ')}
-        aria-label={camOn ? 'Camera off' : 'Camera on'}
-        title={camOn ? 'Camera off' : 'Camera on'}
-      >
-        {camOn ? <VideoIcon size={14} /> : <VideoOff size={14} />}
-      </button>
-
-      <button
-        onClick={hangUp}
-        className="w-8 h-8 rounded-full bg-[var(--color-danger)] hover:bg-[#dc2626] text-white inline-flex items-center justify-center"
-        aria-label="End call"
-        title="End call"
-      >
-        <PhoneOff size={14} />
-      </button>
-    </div>
+    <MiniCallCard
+      label={call.label ?? 'Call'}
+      timeText={`${formatCallTime(seconds)} · ${others + 1} in call`}
+      statusText={statusText}
+      tone={statusText ? 'pending' : 'live'}
+      video={remoteCam ? <VideoTrack trackRef={remoteCam} className="absolute inset-0 w-full h-full object-cover" /> : undefined}
+      placeholder={others === 0 ? 'Waiting for the other person…' : 'Camera is off'}
+      micOn={isMicrophoneEnabled}
+      camOn={isCameraEnabled}
+      onToggleMic={() => { localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled).catch(() => {}) }}
+      onToggleCam={() => { localParticipant.setCameraEnabled(!isCameraEnabled).catch(() => {}) }}
+      onHangUp={hangUp}
+      onReturn={() => navigate(call.returnPath)}
+    />
   )
 }

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom'
 import { GoogleOAuthProvider } from '@react-oauth/google'
 import { useAuthStore } from './stores/authStore'
 import { authApi } from './api/auth'
@@ -8,10 +8,16 @@ import ToastContainer from './components/ui/ToastContainer'
 import ThemeProvider from './components/ui/ThemeProvider'
 import AppLayout from './components/layout/AppLayout'
 import ErrorBoundary from './components/ui/ErrorBoundary'
+import CallBusyGate from './components/call/CallBusyGate'
 
 // Google OAuth — exposes the popup/button machinery. If the client ID
 // isn't set we still render the app (Login page renders a disabled button).
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
+// A "YOUR_…" placeholder (as in .env.example) counts as not configured —
+// otherwise the provider mounts with a bogus client id and the Google
+// popup fails with invalid_client instead of the button saying it's off.
+const RAW_GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
+const GOOGLE_CLIENT_ID =
+  RAW_GOOGLE_CLIENT_ID && !RAW_GOOGLE_CLIENT_ID.startsWith('YOUR_') ? RAW_GOOGLE_CLIENT_ID : undefined
 
 // Pages
 import LandingPage         from './pages/auth/LandingPage'
@@ -55,10 +61,27 @@ import TokensPage           from './pages/tokens/TokensPage'
 import MockGatewayPage      from './pages/tokens/MockGatewayPage'
 
 // Guards
-function PrivateRoute({ children }: { children: React.ReactNode }) {
+//
+// AuthedShell is ONE layout route that renders AppLayout exactly once for
+// every logged-in page. Before this, PrivateRoute and RegisteredRoute
+// each rendered their own <AppLayout>. Navigating between a
+// RegisteredRoute page (e.g. /video/invite, /dms) and a PrivateRoute page
+// (e.g. /profile, /chat) changed the element type at the top of the tree,
+// so React unmounted the whole AppLayout — including the app-level
+// <LiveKitRoom> — and the active call was torn down mid-call (camera
+// still re-acquired by the remounted room, but no UI, no audio, no
+// floating widget). With a single layout route, AppLayout (and the call)
+// survives every in-app navigation.
+function AuthedShell() {
   const { token, isReady } = useAuthStore()
   if (!isReady) return null
-  return token ? <AppLayout>{children}</AppLayout> : <Navigate to="/" replace />
+  return token ? <AppLayout><Outlet /></AppLayout> : <Navigate to="/" replace />
+}
+
+// Token + layout are handled by AuthedShell; this is now only a marker so
+// the route table still reads "any logged-in user (guests included)".
+function PrivateRoute({ children }: { children: React.ReactNode }) {
+  return <>{children}</>
 }
 
 function GuestRoute({ children }: { children: React.ReactNode }) {
@@ -73,11 +96,9 @@ function GuestRoute({ children }: { children: React.ReactNode }) {
  * access (direct invite, hosted group, DMs, verification, admin).
  */
 function RegisteredRoute({ children }: { children: React.ReactNode }) {
-  const { token, user, isReady } = useAuthStore()
-  if (!isReady) return null
-  if (!token) return <Navigate to="/" replace />
+  const user = useAuthStore((s) => s.user)
   if (user?.isGuest) return <Navigate to="/video" replace />
-  return <AppLayout>{children}</AppLayout>
+  return <>{children}</>
 }
 
 export default function App() {
@@ -116,6 +137,14 @@ export default function App() {
           <Route path="/verify-otp" element={<VerifyOtpPage />} />
           <Route path="/forgot-password" element={<GuestRoute><ForgotPasswordPage /></GuestRoute>} />
           <Route path="/reset-password" element={<GuestRoute><ResetPasswordPage /></GuestRoute>} />
+
+          {/* Public "About Us" — no auth gate so press / curious visitors
+              can read the pitch before signing up. */}
+          <Route path="/about-us" element={<AboutUsPage />} />
+
+          {/* Everything below shares ONE AppLayout instance (see
+              AuthedShell) so calls survive navigation. */}
+          <Route element={<AuthedShell />}>
 
           {/* Protected — Chat */}
           <Route path="/chat" element={<PrivateRoute><ChatPage /></PrivateRoute>} />
@@ -187,12 +216,15 @@ export default function App() {
 
           {/* Video — lobby + four call modes (last two need an account) */}
           <Route path="/video" element={<PrivateRoute><VideoLobbyPage /></PrivateRoute>} />
-          <Route path="/video/random" element={<PrivateRoute><VideoPage /></PrivateRoute>} />
-          <Route path="/video/random-group" element={<PrivateRoute><RandomGroupPage /></PrivateRoute>} />
-          <Route path="/video/invite" element={<RegisteredRoute><DirectCallPage /></RegisteredRoute>} />
-          <Route path="/video/hosted" element={<RegisteredRoute><HostedGroupPage /></RegisteredRoute>} />
+          {/* CallBusyGate: if a DIFFERENT call is already running, offer
+              "return to it" / "end it" instead of starting a second call
+              that fights over the camera. */}
+          <Route path="/video/random" element={<PrivateRoute><CallBusyGate intent="random-1on1"><VideoPage /></CallBusyGate></PrivateRoute>} />
+          <Route path="/video/random-group" element={<PrivateRoute><CallBusyGate intent="random-group"><RandomGroupPage /></CallBusyGate></PrivateRoute>} />
+          <Route path="/video/invite" element={<RegisteredRoute><CallBusyGate intent="direct"><DirectCallPage /></CallBusyGate></RegisteredRoute>} />
+          <Route path="/video/hosted" element={<RegisteredRoute><CallBusyGate intent="hosted"><HostedGroupPage /></CallBusyGate></RegisteredRoute>} />
           {/* Theater (Watch Party) — shared screen + per-user cams */}
-          <Route path="/theater/:roomName" element={<RegisteredRoute><TheaterRoomPage /></RegisteredRoute>} />
+          <Route path="/theater/:roomName" element={<RegisteredRoute><CallBusyGate intent="theater"><TheaterRoomPage /></CallBusyGate></RegisteredRoute>} />
 
           <Route path="/profile" element={<PrivateRoute><ProfilePage /></PrivateRoute>} />
 
@@ -211,16 +243,17 @@ export default function App() {
               including guests, so they can learn what they\'re missing. */}
           <Route path="/about" element={<PrivateRoute><AboutFeaturesPage /></PrivateRoute>} />
 
-          {/* Public "About Us" — no auth gate so press / curious visitors
-              can read the pitch before signing up. */}
-          <Route path="/about-us" element={<AboutUsPage />} />
-
           {/* Support — AI assistant + ticket form. Auth-gated so the
               backend can stamp the user's identity on email tickets. */}
           <Route path="/support" element={<PrivateRoute><SupportPage /></PrivateRoute>} />
 
-          {/* Fallback */}
-          <Route path="*" element={<Navigate to="/" replace />} />
+          {/* Fallback — inside the shell so a bad link while logged in
+              redirects WITHOUT remounting AppLayout (which would end a
+              running call). Logged-out users still land on "/" because
+              AuthedShell redirects them there. */}
+          <Route path="*" element={<Navigate to="/chat" replace />} />
+
+          </Route>
         </Routes>
       </BrowserRouter>
     </ThemeProvider>

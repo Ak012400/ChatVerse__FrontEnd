@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useLocation, useParams } from 'react-router-dom'
+import { useLocation, useMatch } from 'react-router-dom'
 import { PanelLeftOpen } from 'lucide-react'
 import { LiveKitRoom, RoomAudioRenderer } from '@livekit/components-react'
 import PrimarySidebar from './Sidebar/PrimarySidebar'
@@ -9,6 +9,11 @@ import VideoSidebar from './Sidebar/VideoSidebar'
 import OnlineBadge from '../ui/OnlineBadge'
 import IncomingCallModal from '../call/IncomingCallModal'
 import FloatingCallWidget from '../call/FloatingCallWidget'
+import RandomCallEngine from '../call/RandomCallEngine'
+import RandomCallWidget from '../call/RandomCallWidget'
+import LiveKitSafetyScanner, { DirectCallPartnerWatcher } from '../call/LiveKitSafetyScanner'
+import OutgoingCallListener from '../call/OutgoingCallListener'
+import { useCallLeaveWarning } from '../../lib/callSession'
 import GameInviteListener from '../games/GameInviteListener'
 import MobileBottomNav from './MobileBottomNav'
 import { useUiStore } from '../../stores/uiStore'
@@ -68,7 +73,9 @@ type Tab = 'chat' | 'video'
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation()
-  const { slug } = useParams()
+  // AppLayout is now a layout route (rendered once above every page), so
+  // read the chat slug from the URL instead of the page's route params.
+  const slug = useMatch('/chat/:slug')?.params.slug
   const collapsed = useUiStore((s) => s.secondaryCollapsed)
   const toggleSecondary = useUiStore((s) => s.toggleSecondary)
 
@@ -145,6 +152,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   //   their own LiveKitRoom wrapper.
   const activeCall = useActiveCallStore((s) => s.call)
   const endCall = useActiveCallStore((s) => s.endCall)
+
+  // Confirm before refresh / tab close while any call is running.
+  useCallLeaveWarning()
+
+  // AppLayout only unmounts when the user leaves the logged-in area
+  // (logout, session expiry). The <LiveKitRoom> below goes with it, so
+  // clear the call too — otherwise the stale call would auto-reconnect
+  // with its old token the next time AppLayout mounts (e.g. next login).
+  useEffect(() => () => { useActiveCallStore.getState().endCall() }, [])
 
   const layoutContent = (
     <div className="flex h-screen bg-[var(--color-bg)] text-[var(--color-fg)] overflow-hidden">
@@ -239,6 +255,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           so any direct-invite call surfaces regardless of which route
           the recipient is on. Self-hides when no invite is pending. */}
       <IncomingCallModal />
+
+      {/* Caller side: if the person we rang accepts while we're on some
+          other page, take us into the call. */}
+      <OutgoingCallListener />
     </div>
   )
 
@@ -265,10 +285,19 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       data-lk-theme="default"
     >
       {activeCall && <RoomAudioRenderer />}
+      {/* NSFW self-scan for random group calls — runs for the whole call,
+          not just while the group page is on screen. */}
+      {activeCall && <LiveKitSafetyScanner />}
+      {/* 1-on-1 direct call ends on its own when the other person leaves. */}
+      {activeCall && <DirectCallPartnerWatcher />}
       {layoutContent}
-      {/* Floating mini-controls only render when call is active AND user
-          is off the call page — self-gated inside the widget. */}
+      {/* Floating mini-call (video + controls) only renders when a call is
+          active AND the user is off the call page — self-gated inside. */}
       {activeCall && <FloatingCallWidget />}
+      {/* Random 1-on-1 (WebRTC) call: engine keeps signalling + partner
+          audio alive app-wide; widget is its floating mini-call. */}
+      <RandomCallEngine />
+      <RandomCallWidget />
     </LiveKitRoom>
   )
 }
