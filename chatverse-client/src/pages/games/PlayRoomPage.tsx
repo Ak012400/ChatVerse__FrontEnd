@@ -11,6 +11,7 @@ import { useResizableWidth } from '../../hooks/useResizableWidth'
 import { gamesApi } from '../../api'
 import { useGameHub } from '../../hooks/useGameHub'
 import { useGameStore } from '../../stores/gameStore'
+import { useActiveGameStore } from '../../stores/activeGameStore'
 import { useAuthStore } from '../../stores/authStore'
 import { useToastStore } from '../../stores/toastStore'
 import Button from '../../components/ui/Button'
@@ -171,6 +172,7 @@ export default function PlayRoomPage() {
         // 1) REST join — backend decides: admit / spectator / queue.
         const joinRes = await gamesApi.join(slug, 'Player')
         if (cancelled) return
+        useActiveGameStore.getState().setEntry({ slug, path: `/play/${slug}`, kind: 'chess' })
         const note = joinRes.data.data?.note
         if (note?.toLowerCase().includes('waiting')) {
           // Private room — host approval pending. Show waiting view.
@@ -207,6 +209,7 @@ export default function PlayRoomPage() {
         setJoining(false)
       } catch (err: any) {
         if (cancelled) return
+        useActiveGameStore.getState().clear(slug)
         setJoinError(
           err?.response?.data?.error ?? 'Could not enter the room.'
         )

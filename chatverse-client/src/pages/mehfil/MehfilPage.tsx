@@ -96,7 +96,7 @@ export default function MehfilPage() {
     isConnected,
     discover, getRoom, myRooms: invokeMyRooms,
     createRoom, cancelRoom, startRoom, endRoom,
-    joinRoom, leaveRoom, sendMessage, tip,
+    joinRoom, leaveRoom, leaveRoomIfJoined, sendMessage, tip,
   } = useMehfilHub()
 
   const [tab, setTab] = useState<Tab>('discover')
@@ -181,6 +181,16 @@ export default function MehfilPage() {
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openRoomId, isConnected])
+
+  // Closing the room view — "Back to Mehfil" or going to any other page —
+  // leaves the room you joined. (Template rooms already leave their own hub
+  // on unmount; this covers the generic Mehfil attendance.)
+  useEffect(() => {
+    if (!openRoomId) return
+    const id = openRoomId
+    return () => { leaveRoomIfJoined(id) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openRoomId])
 
   const handleSend = async () => {
     if (!openRoom || !draft.trim() || sending) return

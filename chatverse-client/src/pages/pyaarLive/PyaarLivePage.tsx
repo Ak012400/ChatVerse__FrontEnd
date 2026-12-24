@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   Theater, BookOpen, Send, Heart, Trophy, Crown, Vote, Sparkles,
@@ -452,6 +452,19 @@ function SpectatorViewBlock({
     setDrilled(null)
     if (current) await unwatchCouple(current).catch(() => {})
   }
+
+  // Leaving the page while watching a couple: the PYAAR LIVE hub is
+  // app-level, so without this the viewer stayed in the couple's group
+  // and in its "watching" count until the stale-presence sweep.
+  const drilledIdRef = useRef<string | null>(null)
+  useEffect(() => { drilledIdRef.current = drilled?.couple.id ?? null }, [drilled])
+  useEffect(() => () => {
+    const id = drilledIdRef.current
+    if (!id) return
+    usePyaarLiveStore.getState().setDrilled(null)
+    unwatchCouple(id).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const handleReaction = async (emoji: string, coupleId?: string) => {
     try { await sendReaction(emoji, coupleId) }

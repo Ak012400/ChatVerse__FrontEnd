@@ -199,6 +199,18 @@ export function useMehfilHub() {
       await ensureConnected()
       return sharedConnectionRef.current!.invoke<{ ok: boolean }>('LeaveRoom', roomId)
     },
+    /** Leave only if this tab actually joined the room. Used when the room
+     *  view closes ("Back to Mehfil" or navigating to another page): the
+     *  hub is app-level, so without this the user stayed counted in the
+     *  audience and kept receiving the room's events with no way to see
+     *  they were still "in" it. */
+    leaveRoomIfJoined: async (roomId: string): Promise<void> => {
+      if (!joinedRoomIds.has(roomId)) return
+      joinedRoomIds.delete(roomId)
+      const conn = sharedConnectionRef.current
+      if (!conn || conn.state !== 'Connected') return   // disconnect already auto-leaves
+      await conn.invoke('LeaveRoom', roomId).catch(() => {})
+    },
     sendMessage: async (roomId: string, content: string): Promise<MehfilMessage> => {
       await ensureConnected()
       return sharedConnectionRef.current!.invoke<MehfilMessage>('SendMessage', roomId, content)
