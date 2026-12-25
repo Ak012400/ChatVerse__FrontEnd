@@ -57,6 +57,10 @@ export default function NotificationBell() {
         navigate(`/chat/${roomSlug}`)   // the room's Requests panel
       }
     }
+    if (n.type === 'connection-request') {
+      setOpen(false)
+      navigate('/connections?tab=requests')
+    }
   }
 
   return (
@@ -118,7 +122,7 @@ export default function NotificationBell() {
                         {n.type === 'game-invite' && (
                           <Gamepad2 size={12} className="text-[var(--color-accent-fg)]" />
                         )}
-                        {n.type === 'room-join-request' && (
+                        {(n.type === 'room-join-request' || n.type === 'connection-request') && (
                           <UserPlus size={12} className="text-[var(--color-accent-fg)]" />
                         )}
                         {n.type === 'room-closed' && (

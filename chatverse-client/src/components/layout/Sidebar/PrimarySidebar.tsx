@@ -3,8 +3,9 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import {
   MessagesSquare, Video, LogOut, Settings, ShieldCheck, CreditCard, Mail,
   Sun, Moon, Hourglass, HelpCircle, Sparkles, Feather, MessageSquare,
-  Heart, Users, Key, Theater, Mic, Wallet, Bot, type LucideIcon,
+  Heart, Users, Key, Theater, Mic, Wallet, Bot, UserPlus, type LucideIcon,
 } from 'lucide-react'
+import { useConnectionsStore } from '../../../stores/connectionsStore'
 import { useAuthStore } from '../../../stores/authStore'
 import { useUiStore, type FeatureIconId } from '../../../stores/uiStore'
 import { useTimeCapsuleStore } from '../../../stores/timeCapsuleStore'
@@ -54,6 +55,10 @@ const FEATURE_CATALOGUE: Record<FeatureIconId, FeatureIconDef> = {
     id: 'dms',   icon: Mail,            label: 'Direct messages', path: '/dms',
     matches: (p) => p.startsWith('/dms'), guest: false,
   },
+  connections: {
+    id: 'connections', icon: UserPlus,  label: 'Connections', path: '/connections',
+    matches: (p) => p.startsWith('/connections'), guest: false,
+  },
   persona: {
     id: 'persona', icon: Sparkles,      label: 'Persona Roulette', path: '/persona',
     matches: (p) => p.startsWith('/persona'), guest: false,
@@ -101,6 +106,7 @@ export default function PrimarySidebar({ activeTab, setActiveTab }: Props) {
   const featureOrder = useUiStore((s) => s.featureOrder)
   const moveFeature  = useUiStore((s) => s.moveFeature)
   const capsuleUnread = useTimeCapsuleStore((s) => s.unread)
+  const connectionRequests = useConnectionsStore((s) => s.incoming.length)
   const [isAdmin, setIsAdmin] = useState(false)
 
   // Drag state for HTML5 drag-and-drop reordering. We keep it local
@@ -187,7 +193,7 @@ export default function PrimarySidebar({ activeTab, setActiveTab }: Props) {
                 setActiveTab={setActiveTab}
                 isTab={isTab}
                 isDragging={isDragging}
-                badge={feat.id === 'time-capsule' ? capsuleUnread : undefined}
+                badge={feat.id === 'time-capsule' ? capsuleUnread : feat.id === 'connections' ? connectionRequests : undefined}
                 onDragStart={() => { setDragging(feat.id); setHoverIndex(null) }}
                 onDragOverSlot={() => setHoverIndex(index)}
                 onDragEnd={() => { setDragging(null); setHoverIndex(null) }}

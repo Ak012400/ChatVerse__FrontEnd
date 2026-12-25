@@ -38,7 +38,10 @@ interface CallState {
   clearBlockedAttempts: () => void
 }
 
-const MAX_CONCURRENT = 10
+/** At most this many calls ring at once. When a 6th arrives, the oldest
+ *  ringing call is dropped (and declined, so its caller stops ringing —
+ *  see useChatHub's IncomingCall handler). */
+export const MAX_RINGING_CALLS = 5
 const MAX_BLOCKED_LOG = 25
 
 /**
@@ -46,8 +49,8 @@ const MAX_BLOCKED_LOG = 25
  * unmount useChatHub) so a queue of ringing invites persists until the
  * user explicitly acts on them or the 60s TTL expires per invite.
  *
- * Multi-call semantics (new):
- *   • Up to 10 concurrent ringers stored as a stack, newest first.
+ * Multi-call semantics:
+ *   • Up to MAX_RINGING_CALLS (5) concurrent ringers, newest first.
  *   • Per-caller dedupe — a second invite from the same callerId
  *     replaces the earlier one (rather than stacking) because you
  *     don't need to see "Arun is calling" twice in the panel.
@@ -63,7 +66,7 @@ export const useCallStore = create<CallState>((set) => ({
     // it and add the new one to the front.
     const filtered = s.incoming.filter((x) => x.callerId !== c.callerId && x.inviteId !== c.inviteId)
     const next = [c, ...filtered]
-    return { incoming: next.slice(0, MAX_CONCURRENT) }
+    return { incoming: next.slice(0, MAX_RINGING_CALLS) }
   }),
 
   removeIncoming: (inviteId) => set((s) => ({

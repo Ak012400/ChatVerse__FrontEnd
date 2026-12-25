@@ -15,7 +15,7 @@ import { create } from 'zustand'
 //  migration needed because everything's in-browser.
 // ============================================================
 
-export type NotificationType = 'game-invite' | 'system' | 'room-closed' | 'room-join-request'
+export type NotificationType = 'game-invite' | 'system' | 'room-closed' | 'room-join-request' | 'connection-request'
 
 export interface AppNotification {
   id: string

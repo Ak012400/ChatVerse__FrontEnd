@@ -16,6 +16,7 @@ import { useCallLeaveWarning } from '../../lib/callSession'
 import GameInviteListener from '../games/GameInviteListener'
 import ActiveGamePill from '../games/ActiveGamePill'
 import RoomJoinRequestListener from '../rooms/RoomJoinRequestListener'
+import { useConnectionsStore } from '../../stores/connectionsStore'
 import MobileBottomNav from './MobileBottomNav'
 import { useUiStore } from '../../stores/uiStore'
 import { useChatHub } from '../../hooks/useChatHub'
@@ -90,6 +91,15 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   // Guests aren't eligible recipients (24h expiry → orphans), so don't
   // even open the websocket for them.
   const isGuest = useAuthStore((s) => !!s.user?.isGuest)
+  const userId = useAuthStore((s) => s.user?.userId)
+
+  // Connections + pending requests (sidebar badge, Connect buttons).
+  useEffect(() => {
+    if (!userId || isGuest) return
+    useConnectionsStore.getState().load()
+    // Signing out / switching account → forget this account's lists.
+    return () => useConnectionsStore.getState().clear()
+  }, [userId, isGuest])
 
   // Best-effort: ask for desktop-notification permission once the user
   // is past auth. If they decline, calls still ring inside the app —
@@ -122,6 +132,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     pathname.startsWith('/pricing') ||
     pathname.startsWith('/rooms/new') ||
     pathname.startsWith('/time-capsule') ||
+    pathname.startsWith('/connections') ||
     pathname.startsWith('/persona') ||
     pathname.startsWith('/story-chain') ||
     pathname.startsWith('/confessions') ||
