@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "ChatVerse Watch Party Sync",
+  "version": "1.0.0",
+  "description": "Watch Netflix, Prime Video, JioHotstar and more together in a ChatVerse theater. Everyone uses their own account; play, pause and skips stay in sync.",
+  "minimum_chrome_version": "111",
+  "background": { "service_worker": "background.js" },
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": [
+        "http://localhost/*",
+        "http://127.0.0.1/*",
+        "https://*.pages.dev/*",
+        "https://chatverse.app/*",
+        "https://*.chatverse.app/*"
+      ],
+      "js": ["content-chatverse.js"],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.netflix.com/*",
+        "https://www.primevideo.com/*",
+        "https://www.amazon.com/*",
+        "https://www.amazon.in/*",
+        "https://www.amazon.co.uk/*",
+        "https://www.hotstar.com/*",
+        "https://www.jiocinema.com/*",
+        "https://www.sonyliv.com/*",
+        "https://www.zee5.com/*",
+        "https://www.disneyplus.com/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": ["content-ott.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://www.netflix.com/*"],
+      "js": ["netflix-main.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    }
+  ]
+}

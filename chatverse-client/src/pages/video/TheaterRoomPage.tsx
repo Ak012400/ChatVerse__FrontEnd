@@ -4,7 +4,7 @@ import {
   Monitor, MonitorOff, Mic, MicOff, VideoOff, Video as VideoIcon,
   PhoneOff, Users, Loader2, AlertTriangle, Info,
   Globe, Search, ExternalLink, RefreshCw, X, Copy, Check,
-  Settings, UserX, Pause, Power,
+  Settings, UserX, Pause, Power, Tv, Download,
 } from 'lucide-react'
 import {
   LiveKitRoom, ParticipantTile, useTracks,
@@ -34,8 +34,15 @@ import * as signalR from '@microsoft/signalr'
  *
  *   2. SCREEN SHARE — host streams their desktop pixels through
  *      LiveKit. Everyone sees the EXACT same frame in lock-step.
- *      Works for Netflix/Prime/Hotstar (and anything else that
- *      blocks iframe embedding). Quality limited by host upload.
+ *      For tabs / windows / slides. NOT for Netflix / Prime / Hotstar:
+ *      their DRM shows a black frame, and re-sharing one account to a
+ *      room isn't allowed anyway.
+ *
+ *   3. OWN SUBSCRIPTION (ott) — host pastes a Netflix / Prime / … title
+ *      link; everyone opens it in their OWN account's tab, and the
+ *      ChatVerse Watch Sync browser extension keeps play / pause / seek
+ *      in step through the same TheaterControlChanged events. Desktop
+ *      Chrome / Edge only. See /chatverse-extension in the repo.
  *
  * The mode itself is broadcast through `BroadcastTheaterState`, so
  * when the host toggles, every participant flips at the same time —
@@ -116,7 +123,25 @@ export default function TheaterRoomPage() {
   )
 }
 
-type TheaterMode = 'cobrowse' | 'screenshare'
+type TheaterMode = 'cobrowse' | 'screenshare' | 'ott'
+
+/** Which streaming service a title link belongs to (for labels). */
+function ottServiceName(url: string | null): string {
+  if (!url) return 'the service'
+  let host = ''
+  try { host = new URL(url).hostname } catch { return 'the service' }
+  if (/netflix\./.test(host)) return 'Netflix'
+  if (/primevideo\.|amazon\./.test(host)) return 'Prime Video'
+  if (/hotstar\./.test(host)) return 'JioHotstar'
+  if (/jiocinema\./.test(host)) return 'JioCinema'
+  if (/sonyliv\./.test(host)) return 'SonyLIV'
+  if (/zee5\./.test(host)) return 'ZEE5'
+  if (/disneyplus\./.test(host)) return 'Disney+'
+  return 'the video site'
+}
+
+const isDesktopBrowser = () =>
+  typeof navigator !== 'undefined' && !/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
 
 interface SharedState {
   mode: TheaterMode
@@ -178,6 +203,14 @@ function TheaterUI({ roomName }: { roomName: string }) {
     mode: 'cobrowse', url: null, hostName: null, creatorId: null, creatorName: null, at: Date.now(),
   })
   const [urlInput, setUrlInput] = useState('')
+  const [ottInput, setOttInput] = useState('')
+  // ── ChatVerse Watch Sync extension (Own subscription mode) ────
+  //   extVersion: set when the extension answers on this page.
+  //   ottTab: my own OTT tab — opened from here, and whether it found the video.
+  const [extVersion, setExtVersion] = useState<string | null>(null)
+  const [ottTab, setOttTab] = useState<{ opened: boolean; attached: boolean }>({ opened: false, attached: false })
+  const modeRef = useRef<TheaterMode>('cobrowse')
+  useEffect(() => { modeRef.current = shared.mode }, [shared.mode])
   const [iframeError, setIframeError] = useState<'unknown' | 'blocked' | null>(null)
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const ytContainerRef = useRef<HTMLDivElement | null>(null)
@@ -224,7 +257,7 @@ function TheaterUI({ roomName }: { roomName: string }) {
       creatorId?: string | null; creatorName?: string | null;
       at?: string | number
     }) => {
-      const mode: TheaterMode = payload.mode === 'screenshare' ? 'screenshare' : 'cobrowse'
+      const mode: TheaterMode = payload.mode === 'screenshare' ? 'screenshare' : payload.mode === 'ott' ? 'ott' : 'cobrowse'
       const atMs = typeof payload.at === 'number' ? payload.at : (payload.at ? Date.parse(payload.at) : Date.now())
       setShared((prev) => ({
         mode,
@@ -237,6 +270,7 @@ function TheaterUI({ roomName }: { roomName: string }) {
         at: atMs,
       }))
       if (mode === 'cobrowse' && payload.url) setUrlInput(payload.url)
+      if (mode === 'ott') setOttInput(payload.url ?? '')
       setIframeError(null)
     }
 
@@ -277,6 +311,74 @@ function TheaterUI({ roomName }: { roomName: string }) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomName, isConnected()])
+
+  // ── Own subscription mode: bridge to the browser extension ────
+  //   page → extension: window.postMessage({ __cvPage: true, type })
+  //   extension → page: window.postMessage({ __cvExt: true, type })
+  const toExt = (m: Record<string, unknown>) => {
+    try { window.postMessage({ __cvPage: true, ...m }, window.location.origin) } catch { /* ignore */ }
+  }
+
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.source !== window || e.origin !== window.location.origin) return
+      const d = e.data
+      if (!d || d.__cvExt !== true) return
+      if (d.type === 'hello') {
+        setExtVersion(String(d.version ?? '1'))
+      } else if (d.type === 'local') {
+        // My own play / pause / jump in my OTT tab → the room.
+        if (modeRef.current !== 'ott') return
+        safeInvoke('BroadcastTheaterControl', roomName, String(d.action), Number(d.position) || 0).catch(() => {})
+      } else if (d.type === 'ott-status') {
+        setOttTab({ opened: !d.closed, attached: !!d.attached })
+      } else if (d.type === 'open-ott-result' && !d.ok) {
+        setOttTab({ opened: false, attached: false })
+        showToast({ type: 'warning', title: 'Couldn’t open it', message: 'That link isn’t on a supported streaming site.', duration: 3500 })
+      }
+    }
+    window.addEventListener('message', onMsg)
+    toExt({ type: 'ping' })
+    return () => {
+      window.removeEventListener('message', onMsg)
+      toExt({ type: 'leave' })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomName])
+
+  // Room → my OTT tab: everyone else's play / pause / jumps.
+  useEffect(() => {
+    if (shared.mode !== 'ott') return
+    const conn = getConnection()
+    if (!conn || conn.state !== signalR.HubConnectionState.Connected) return
+    const onControl = (p: { action: string; position: number; senderName?: string | null }) => {
+      toExt({ type: 'remote', action: p.action, position: p.position, senderName: p.senderName ?? null })
+      if (p.action === 'play') flashAction('play', p.senderName ?? null)
+      if (p.action === 'pause') flashAction('pause', p.senderName ?? null)
+    }
+    conn.on('TheaterControlChanged', onControl)
+    return () => { try { conn.off('TheaterControlChanged', onControl) } catch { /* ignore */ } }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shared.mode, isConnected()])
+
+  // A new title → everyone opens it again.
+  useEffect(() => { setOttTab({ opened: false, attached: false }) }, [shared.mode, shared.url])
+
+  const broadcastOtt = async (raw: string) => {
+    let url = raw.trim()
+    if (!url) return
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url
+    try {
+      await safeInvoke('BroadcastTheaterState', roomName, 'ott', url)
+    } catch {
+      showToast({ type: 'danger', title: 'Sync failed', message: 'Could not share the link.', duration: 2500 })
+    }
+  }
+  const openOtt = () => {
+    if (!shared.url) return
+    toExt({ type: 'open-ott', url: shared.url, roomName })
+    setOttTab({ opened: true, attached: false })
+  }
 
   // ── Iframe load detection (co-browse only).
   useEffect(() => {
@@ -329,9 +431,9 @@ function TheaterUI({ roomName }: { roomName: string }) {
   /** Switch mode — broadcasts to everyone so the UI flips in unison. */
   const switchMode = async (nextMode: TheaterMode) => {
     try {
-      // Preserve URL when switching modes so a host can flip to
-      // screen-share to deal with a Netflix link then flip back.
-      await safeInvoke('BroadcastTheaterState', roomName, nextMode, nextMode === 'cobrowse' ? shared.url : null)
+      // A link only means something in the mode it was picked in (a
+      // Netflix title link would just fail inside the co-browse iframe).
+      await safeInvoke('BroadcastTheaterState', roomName, nextMode, nextMode === shared.mode ? shared.url : null)
     } catch {
       showToast({ type: 'danger', title: 'Sync failed', message: 'Could not switch mode.', duration: 2500 })
     }
@@ -489,6 +591,9 @@ function TheaterUI({ roomName }: { roomName: string }) {
           <ModeButton active={shared.mode === 'screenshare'} onClick={() => switchMode('screenshare')}>
             <Monitor size={11} /> Screen share
           </ModeButton>
+          <ModeButton active={shared.mode === 'ott'} onClick={() => switchMode('ott')}>
+            <Tv size={11} /> Own subscription
+          </ModeButton>
         </div>
 
         {/* Copy room ID — works for everyone (any participant can
@@ -542,6 +647,9 @@ function TheaterUI({ roomName }: { roomName: string }) {
           </ModeButton>
           <ModeButton active={shared.mode === 'screenshare'} onClick={() => switchMode('screenshare')}>
             <Monitor size={11} /> Screen
+          </ModeButton>
+          <ModeButton active={shared.mode === 'ott'} onClick={() => switchMode('ott')}>
+            <Tv size={11} /> OTT
           </ModeButton>
         </div>
       </div>
@@ -630,11 +738,31 @@ function TheaterUI({ roomName }: { roomName: string }) {
               why "youtube.com" itself wouldn't load inside the iframe. */}
           <div className="shrink-0 px-3 sm:px-5 py-1.5 border-b border-[var(--color-line)] bg-[var(--color-surface-1)] text-[10px] text-[var(--color-fg-mute)] leading-snug">
             <Info size={10} className="inline -mt-px mr-1" />
-            Homepages of YouTube / Netflix / Prime block iframe embedding (browser security).
-            Open them in a new tab, copy a <b>specific video URL</b>, and paste above — or use{' '}
-            <b>Screen share</b> mode for sites that block.
+            YouTube&apos;s homepage blocks embedding — open it in a new tab, copy a <b>specific video URL</b>, and paste above.
+            For Netflix / Prime / JioHotstar use <b>Own subscription</b> mode.
           </div>
         </>
+      )}
+
+      {/* Own subscription — the host picks a title link; everyone opens it
+          in their own account's tab and the extension keeps them in step. */}
+      {shared.mode === 'ott' && (
+        <form
+          onSubmit={(e) => { e.preventDefault(); broadcastOtt(ottInput) }}
+          className="shrink-0 px-3 sm:px-5 py-2 border-b border-[var(--color-line)] bg-[var(--color-surface-1)] flex items-center gap-2"
+        >
+          <Tv size={14} className="text-[var(--color-fg-mute)] shrink-0" />
+          <input
+            type="text"
+            value={ottInput}
+            onChange={(e) => setOttInput(e.target.value)}
+            placeholder="Paste a Netflix / Prime Video / JioHotstar title link…"
+            className="flex-1 h-9 px-3 rounded-md text-sm bg-[var(--color-surface-2)] border border-[var(--color-line)] focus:outline-none focus:border-[var(--color-line-strong)] text-[var(--color-fg)] placeholder-[var(--color-fg-mute)]"
+          />
+          <button type="submit" className="h-9 px-3 rounded-md text-xs font-semibold bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] inline-flex items-center gap-1.5">
+            <span>Set for everyone</span>
+          </button>
+        </form>
       )}
 
       {/* Centre stage. Mobile gets a tighter player so the controls
@@ -685,8 +813,8 @@ function TheaterUI({ roomName }: { roomName: string }) {
                   <div className="absolute inset-x-0 bottom-0 p-3 bg-black/85 text-white text-xs flex items-center gap-2">
                     <AlertTriangle size={14} className="text-[var(--color-warning-fg)] shrink-0" />
                     <span className="flex-1 leading-snug">
-                      Looks like this site blocks embedded viewing. Switch to <b>Screen share</b> mode
-                      (top right) — host opens it normally, everyone watches their screen.
+                      Looks like this site blocks embedded viewing. For Netflix / Prime / JioHotstar switch to
+                      {' '}<b>Own subscription</b> mode; for other sites try <b>Screen share</b>.
                     </span>
                     <a href={shared.url} target="_blank" rel="noreferrer" className="shrink-0 px-2 py-1 rounded-md bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white text-[11px] inline-flex items-center gap-1">
                       <ExternalLink size={11} /> Open
@@ -712,6 +840,15 @@ function TheaterUI({ roomName }: { roomName: string }) {
                 body="Paste a video URL above or hit a quick-source to start the party. Everyone in the room loads the same page in their own browser."
               />
             )
+          ) : shared.mode === 'ott' ? (
+            <OttStage
+              url={shared.url}
+              extReady={!!extVersion}
+              desktop={isDesktopBrowser()}
+              tab={ottTab}
+              onOpen={openOtt}
+              actionBy={actionBy}
+            />
           ) : (
             // SCREEN SHARE MODE
             primaryScreen ? (
@@ -720,7 +857,7 @@ function TheaterUI({ roomName }: { roomName: string }) {
               <EmptyStage
                 title="No one is sharing yet"
                 body={canShareScreen
-                  ? 'Tap "Share screen" below to start the watch party. Use this for Netflix / Prime / Hotstar / anything that blocks iframe embedding.'
+                  ? 'Tap "Share screen" below to share a tab or window. Netflix / Prime / JioHotstar show a black screen when shared — use Own subscription mode for those.'
                   : 'Phone browsers can only view a screen share — ask a desktop user to start it.'}
               />
             )
@@ -877,6 +1014,93 @@ function ModeButton({ active, onClick, children }: { active: boolean; onClick: (
     >
       {children}
     </button>
+  )
+}
+
+/**
+ * Own subscription mode — what each person sees on the stage. Nothing is
+ * streamed here: each viewer's own Netflix / Prime / … tab plays the title,
+ * and the extension keeps it in step with the room.
+ */
+function OttStage({
+  url, extReady, desktop, tab, onOpen, actionBy,
+}: {
+  url: string | null
+  extReady: boolean
+  desktop: boolean
+  tab: { opened: boolean; attached: boolean }
+  onOpen: () => void
+  actionBy: { kind: 'play' | 'pause'; name: string } | null
+}) {
+  const service = ottServiceName(url)
+  if (!url) {
+    return (
+      <EmptyStage
+        title="Pick a title"
+        body="Paste a Netflix / Prime Video / JioHotstar / SonyLIV / ZEE5 link above. Everyone watches on their own account — play, pause and skips stay in sync."
+      />
+    )
+  }
+  return (
+    <div className="w-full h-full overflow-y-auto flex items-center justify-center p-4 text-center relative" data-testid="ott-stage">
+      {actionBy && (
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 z-40 px-3 py-1.5 rounded-full bg-black/85 text-white text-xs font-semibold border border-white/15 inline-flex items-center gap-1.5">
+          {actionBy.kind === 'pause' ? <Pause size={11} /> : <span className="text-[10px]">▶</span>}
+          <span>{actionBy.kind === 'pause' ? 'Paused by' : 'Playing —'}</span>
+          <b>{actionBy.name}</b>
+        </div>
+      )}
+      <div className="max-w-md w-full text-white/90">
+        <Tv size={30} className="mx-auto mb-2 opacity-80" />
+        <p className="text-base font-semibold">Watching on {service}</p>
+        <p className="text-[11px] text-white/55 truncate mt-0.5">{url}</p>
+
+        {!desktop ? (
+          <p className="mt-4 text-xs text-white/75 leading-relaxed">
+            Watching {service} together needs a desktop browser (Chrome or Edge) with the ChatVerse Watch Sync
+            extension. You can stay in the call from your phone.
+          </p>
+        ) : !extReady ? (
+          <div className="mt-4 rounded-lg bg-white/[0.06] border border-white/15 p-3 text-left text-xs leading-relaxed">
+            <p className="font-semibold mb-1.5">Install ChatVerse Watch Sync (one time)</p>
+            <ol className="list-decimal pl-4 space-y-0.5 text-white/75">
+              <li>Download the extension and unzip it.</li>
+              <li>Open <code>chrome://extensions</code> (Edge: <code>edge://extensions</code>) and turn on <b>Developer mode</b>.</li>
+              <li>Click <b>Load unpacked</b> and pick the unzipped folder.</li>
+              <li>Reload this page.</li>
+            </ol>
+            <a
+              href="/chatverse-watch-sync.zip"
+              download
+              className="mt-2.5 inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white font-semibold"
+            >
+              <Download size={12} /> Download extension
+            </a>
+          </div>
+        ) : (
+          <div className="mt-4">
+            <button
+              type="button"
+              onClick={onOpen}
+              className="inline-flex items-center gap-1.5 h-10 px-4 rounded-md bg-[var(--color-accent)] hover:bg-[var(--color-accent-hover)] text-white text-sm font-semibold"
+            >
+              <ExternalLink size={14} /> Open {service} — synced
+            </button>
+            <p className="mt-2 text-xs text-white/70" data-testid="ott-status">
+              {!tab.opened
+                ? 'Opens in a new tab. Sign in with your own account and press play — everyone stays in step.'
+                : !tab.attached
+                  ? `Waiting for the video in your ${service} tab…`
+                  : `✓ Synced with your ${service} tab`}
+            </p>
+          </div>
+        )}
+
+        <p className="mt-4 text-[10px] text-white/45 leading-snug">
+          ChatVerse doesn&apos;t stream the movie — each person&apos;s own subscription plays it in their own tab.
+        </p>
+      </div>
+    </div>
   )
 }
 
