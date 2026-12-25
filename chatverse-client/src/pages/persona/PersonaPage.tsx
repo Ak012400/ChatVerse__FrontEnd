@@ -145,7 +145,7 @@ function Header() {
       <div className="flex-1 min-w-0">
         <h1 className="text-xl sm:text-2xl font-semibold leading-tight">Persona Roulette</h1>
         <p className="text-sm text-[var(--color-fg-dim)] mt-1">
-          Today you\'re someone new. Talk to strangers — or to the same person, day after day, both of you blind to the other\'s real name.
+          Today you're someone new. Talk to strangers — or to the same person, day after day, both of you blind to the other's real name.
         </p>
         <Link
           to="/about#persona-roulette"
@@ -229,7 +229,7 @@ function TodayTab({ loading, persona }: { loading: boolean; persona: PersonaCard
         {persona.bio}
       </p>
       <p className="mt-4 text-[11px] text-[var(--color-fg-faint)]">
-        This persona expires at 00:00 UTC. Tomorrow you\'ll be someone else entirely.
+        This persona expires at 00:00 UTC. Tomorrow you'll be someone else entirely.
       </p>
     </Card>
   )
@@ -305,7 +305,7 @@ function StreakRowCard({
           <Flame size={12} />
           <span>{s.consecutiveDays}-day streak</span>
           {s.hasMarker && !s.unmasked && (
-            <span className="text-[var(--color-fg-faint)]">· you\'ve crossed paths before</span>
+            <span className="text-[var(--color-fg-faint)]">· you've crossed paths before</span>
           )}
         </div>
       </div>

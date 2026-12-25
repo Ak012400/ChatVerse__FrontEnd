@@ -163,7 +163,7 @@ function Header() {
       <div className="flex-1 min-w-0">
         <h1 className="text-xl sm:text-2xl font-semibold leading-tight">Story Chain</h1>
         <p className="text-sm text-[var(--color-fg-dim)] mt-1">
-          Today\'s prompt is open. Each person adds one sentence. After 50 voices, the story locks and joins the archive.
+          Today's prompt is open. Each person adds one sentence. After 50 voices, the story locks and joins the archive.
         </p>
         <Link
           to="/about#story-chain"
@@ -238,7 +238,7 @@ function TodayTab({
       <div className="text-center py-14">
         <Feather size={28} className="mx-auto text-[var(--color-fg-faint)] mb-3" />
         <div className="text-sm text-[var(--color-fg-dim)]">
-          Today\'s prompt drops at 3pm IST.
+          Today's prompt drops at 3pm IST.
         </div>
       </div>
     )
@@ -355,7 +355,7 @@ function ActionPanel({
   if (current.hasContributed) {
     return (
       <Card padding="md" className="text-center">
-        <div className="text-sm text-[var(--color-fg)]">You\'ve added your line to this chain.</div>
+        <div className="text-sm text-[var(--color-fg)]">You've added your line to this chain.</div>
         <div className="text-xs text-[var(--color-fg-dim)] mt-1">Come back tomorrow for a fresh prompt.</div>
       </Card>
     )
@@ -365,7 +365,7 @@ function ActionPanel({
     return (
       <Card padding="md" className="flex flex-col gap-3 border-[var(--color-accent)]">
         <div className="flex items-center justify-between gap-3">
-          <div className="text-sm font-medium text-[var(--color-accent-fg)]">It\'s your turn</div>
+          <div className="text-sm font-medium text-[var(--color-accent-fg)]">It's your turn</div>
           <TurnCountdown expiresAt={myTurnExpiresAt} />
         </div>
         <textarea
@@ -388,6 +388,12 @@ function ActionPanel({
           <span className={`text-xs ${draft.length > MAX_SENTENCE ? 'text-[var(--color-danger)]' : 'text-[var(--color-fg-faint)]'}`}>
             {MAX_SENTENCE - draft.length} left
           </span>
+          <div className="flex-1" />
+          {/* Stuck for words? Hand the turn on instead of making the
+              queue wait out the full 10 minutes. */}
+          <Button variant="ghost" size="sm" loading={queueBusy} disabled={sending} onClick={onLeave}>
+            Pass my turn
+          </Button>
           <Button
             variant="primary"
             size="sm"
@@ -415,7 +421,7 @@ function ActionPanel({
         </div>
         <div className="text-xs text-[var(--color-fg-faint)]">
           {current.queueLength} waiting
-          {current.hasActiveTurn && <span className="ml-1.5">· someone\'s writing</span>}
+          {current.hasActiveTurn && <span className="ml-1.5">· someone's writing</span>}
         </div>
       </div>
       <Button
@@ -479,7 +485,7 @@ function ArchiveTab({ loading, chains }: { loading: boolean; chains: ArchivedCha
         <Library size={28} className="mx-auto text-[var(--color-fg-faint)] mb-3" />
         <div className="text-sm text-[var(--color-fg-dim)]">No published stories yet.</div>
         <div className="text-xs text-[var(--color-fg-faint)] mt-1">
-          Once today\'s chain seals, it lands here.
+          Once today's chain seals, it lands here.
         </div>
       </div>
     )

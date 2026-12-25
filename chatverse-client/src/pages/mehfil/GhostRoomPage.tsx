@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { scrollChatToEnd } from '../../lib/scrollChatToEnd'
 import {
   Ghost, Heart, Send, Shield, X, Eye, EyeOff,
   Users, Lock, Globe, Copy, Check, MicOff, Crown,
   Sparkles, Power, ChevronUp, Volume2,
 } from 'lucide-react'
 import { LiveKitRoom, RoomAudioRenderer, useLocalParticipant } from '@livekit/components-react'
+import TapToHear from '../../components/audio/TapToHear'
 import type { RoomOptions } from 'livekit-client'
 
 import Button from '../../components/ui/Button'
@@ -782,7 +784,7 @@ function PairSheet({
   const [draft, setDraft] = useState('')
   const [voted, setVoted] = useState<boolean | null>(null)
   const endRef = useRef<HTMLDivElement>(null)
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages.length])
+  useEffect(() => { scrollChatToEnd(endRef.current) }, [messages.length])
 
   if (outcome) {
     return (
@@ -844,6 +846,7 @@ function PairSheet({
             style={{ height: 0 }}
           >
             <RoomAudioRenderer />
+            <TapToHear />
           </LiveKitRoom>
         )}
 

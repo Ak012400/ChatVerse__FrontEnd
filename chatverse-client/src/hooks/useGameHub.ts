@@ -60,7 +60,6 @@ import type {
   ChessMovePushed,
   JoinRequestDto,
   JoinRequestResolution,
-  GameRoomInviteDto,
   ChessPlayerDisconnectedPayload,
   ChessPlayerReturnedPayload,
   ChessSeatTimedOutPayload,
@@ -508,23 +507,9 @@ export function useGameHub() {
       }
     })
 
-    // Incoming invite — host invited THIS user to a game
-    hub.on('GameRoomInvite', (invite: GameRoomInviteDto) => {
-      if (!invite?.inviteId) return
-      // 1) Dispatch a window event so the global InviteListener
-      //    (mounted in AppLayout) can render the toast banner.
-      window.dispatchEvent(new CustomEvent('chatverse:game-invite', { detail: invite }))
-      // 2) Also log it in the persistent notification center so the
-      //    user can find it later if they dismissed the toast.
-      try {
-        useNotificationStore.getState().add({
-          type: 'game-invite',
-          title: `${invite.fromUsername} invited you`,
-          body: `${invite.type} · ${invite.roomName}`,
-          payload: { ...invite },
-        })
-      } catch { /* notification store optional — never break invites if it errors */ }
-    })
+    // Incoming invites (GameRoomInvite) now arrive over the app-wide chat
+    // hub — see useChatHub — because this connection only exists on
+    // game pages.
     hub.on('InviteSent', ({ inviteId, targetUserId }: { inviteId: string; targetUserId: string }) => {
       void inviteId; void targetUserId
       showToast({

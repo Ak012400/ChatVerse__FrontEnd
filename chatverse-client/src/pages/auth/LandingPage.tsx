@@ -6,6 +6,7 @@ import { useAuthStore } from '../../stores/authStore'
 import Button from '../../components/ui/Button'
 import Logo from '../../components/ui/Logo'
 import CosmicBackground from '../../components/ui/CosmicBackground'
+import { postLoginPath } from '../../lib/postLoginRedirect'
 
 export default function LandingPage() {
   const [loading, setLoading] = useState(false)
@@ -30,7 +31,7 @@ export default function LandingPage() {
         },
         data.token,
       )
-      navigate('/chat')
+      navigate(postLoginPath())
     } catch {
       setError('Failed to create session. Please try again.')
     } finally {

@@ -4,6 +4,7 @@ import {
   Power, Sparkles, Hand, Volume2, Star, Shield, Loader2,
 } from 'lucide-react'
 import { LiveKitRoom, RoomAudioRenderer, useLocalParticipant } from '@livekit/components-react'
+import TapToHear from '../../components/audio/TapToHear'
 import type { RoomOptions } from 'livekit-client'
 
 import Button from '../../components/ui/Button'
@@ -521,6 +522,7 @@ function StagePanel({
               data-lk-theme="default"
             >
               <RoomAudioRenderer />
+            <TapToHear />
               {amIPerformer && <PerformerMicHelper />}
             </LiveKitRoom>
           </div>

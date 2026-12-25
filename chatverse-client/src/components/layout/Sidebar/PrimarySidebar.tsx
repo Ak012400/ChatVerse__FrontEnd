@@ -13,6 +13,7 @@ import { adminApi } from '../../../api'
 import IconButton from '../../ui/IconButton'
 import Avatar from '../../ui/Avatar'
 import NotificationBell from '../NotificationBell'
+import OnlineBadge from '../../ui/OnlineBadge'
 
 type Tab = 'chat' | 'video'
 
@@ -218,10 +219,14 @@ export default function PrimarySidebar({ activeTab, setActiveTab }: Props) {
           Notifications, billing, admin, theme, profile, logout.
           Fixed order — not reorderable. */}
       <div className="flex flex-col items-center gap-2 pb-1">
+        {/* Live "online now" count. It used to float over the top-right
+            corner of every page and sat on top of header buttons (the DM
+            Block button couldn't be clicked). */}
+        <OnlineBadge compact />
         {!user?.isGuest && <NotificationBell />}
 
         {/* How-it-works — open to everyone signed in, including
-            guests, so they can preview what they\'d unlock. */}
+            guests, so they can preview what they'd unlock. */}
         <IconButton
           variant="ghost"
           active={onAbout}

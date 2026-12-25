@@ -72,6 +72,9 @@ export function useLoveTriangleHub() {
 
     hub.on('TriangleFormed', (payload: TriangleFormedEvent) => {
       if (!payload?.triangleId) return
+      // The page reloads my status on this — before, the new triangle
+      // only appeared after a manual refresh.
+      window.dispatchEvent(new CustomEvent('chatverse:triangle-formed', { detail: payload }))
       showToast({
         type: 'success', title: '💕  Your triangle just formed',
         message: 'Three voyagers. Seven days. One winning pair.',
@@ -137,9 +140,13 @@ export function useLoveTriangleHub() {
     if (sharedConnectionPromiseRef.current) {
       try { await sharedConnectionPromiseRef.current } catch { /* ignore */ }
     }
-    if (sharedConnectionRef.current) {
-      await sharedConnectionRef.current.stop()
-      sharedConnectionRef.current = null
+    // A consumer may have (re)mounted while we waited (React StrictMode,
+    // quick route swap) - keep the connection it reused instead of killing it.
+    if (sharedConsumerCount > 0) return
+    const conn = sharedConnectionRef.current
+    if (conn) {
+      await conn.stop()
+      if (sharedConnectionRef.current === conn) sharedConnectionRef.current = null
     }
     setConnState(signalR.HubConnectionState.Disconnected)
   }, [setConnState])
@@ -152,7 +159,8 @@ export function useLoveTriangleHub() {
       sharedConsumerCount -= 1
       if (sharedConsumerCount <= 0) {
         sharedConsumerCount = 0
-        disconnect()
+        // Defer one tick so a remount in the same commit re-acquires first.
+        setTimeout(() => { if (sharedConsumerCount === 0) disconnect() }, 0)
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

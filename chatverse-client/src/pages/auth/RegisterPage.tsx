@@ -15,6 +15,13 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    const username = form.username.trim()
+    // Same rule as the server (UsernameRules.cs) so people find out
+    // before the round trip.
+    if (!/^[A-Za-z0-9][A-Za-z0-9_.]{2,29}$/.test(username)) {
+      setError('Username must be 3–30 characters: letters, numbers, _ or . — no spaces.')
+      return
+    }
     if (form.password.length < 8) {
       setError('Password must be at least 8 characters')
       return
@@ -22,7 +29,7 @@ export default function RegisterPage() {
     setLoading(true)
     setError('')
     try {
-      await authApi.register(form)
+      await authApi.register({ ...form, username })
       navigate('/verify-otp', { state: { email: form.email } })
     } catch (err: any) {
       setError(err.response?.data?.error ?? 'Registration failed')
@@ -64,6 +71,7 @@ export default function RegisterPage() {
               autoComplete="username"
               required
               placeholder="Your unique handle"
+              hint="3–30 characters · letters, numbers, _ or ."
               value={form.username}
               onChange={(e) => setForm({ ...form, username: e.target.value })}
               leftIcon={<User size={15} />}

@@ -6,7 +6,6 @@ import PrimarySidebar from './Sidebar/PrimarySidebar'
 import SecondarySidebar from './Sidebar/SecondarySidebar'
 import ChatSidebar from './Sidebar/ChatSidebar'
 import VideoSidebar from './Sidebar/VideoSidebar'
-import OnlineBadge from '../ui/OnlineBadge'
 import IncomingCallModal from '../call/IncomingCallModal'
 import FloatingCallWidget from '../call/FloatingCallWidget'
 import RandomCallEngine from '../call/RandomCallEngine'
@@ -16,6 +15,7 @@ import OutgoingCallListener from '../call/OutgoingCallListener'
 import { useCallLeaveWarning } from '../../lib/callSession'
 import GameInviteListener from '../games/GameInviteListener'
 import ActiveGamePill from '../games/ActiveGamePill'
+import RoomJoinRequestListener from '../rooms/RoomJoinRequestListener'
 import MobileBottomNav from './MobileBottomNav'
 import { useUiStore } from '../../stores/uiStore'
 import { useChatHub } from '../../hooks/useChatHub'
@@ -194,10 +194,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           short fade + tiny upward translate so route content slides
           in instead of popping out of black. */}
       <main key={pathname} className="cv-route-in flex-1 min-w-0 overflow-hidden relative pb-14 sm:pb-0">
-        {/* Global presence pill — floats in the top-right corner of the
-            main canvas without taking layout space. Self-hides until
-            the first /presence/stats response. */}
-        <OnlineBadge className="absolute top-3 right-4 z-20" />
+        {/* The "N online" pill now lives in the primary sidebar — floating
+            here it covered page-header buttons (e.g. DM Block). */}
         {children}
       </main>
 
@@ -263,6 +261,9 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
       {/* Still seated in a game room while on another page → Return / Leave. */}
       <ActiveGamePill />
+
+      {/* Someone asked to enter one of my rooms → Approve / Decline. */}
+      <RoomJoinRequestListener />
     </div>
   )
 

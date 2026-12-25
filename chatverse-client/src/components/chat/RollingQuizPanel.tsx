@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Brain, Trophy, ChevronDown, ChevronUp, Sparkles,
   CheckCircle2, XCircle, Loader2,
@@ -48,8 +48,16 @@ export default function RollingQuizPanel({ onSubmit, onHydrate }: Props) {
     return localStorage.getItem(COLLAPSE_KEY) === '1'
   })
 
-  // Hydrate once on mount — pulls the live question + leaderboard.
-  useEffect(() => { onHydrate() }, [onHydrate])
+  // Hydrate ONCE on mount — pulls the live question + leaderboard.
+  // The parent passes an inline arrow (a new function every render), so
+  // depending on it re-ran this effect on every chat render: each message,
+  // typing ping or reply re-invoked GetRollingQuizState, whose answer caused
+  // another render — an endless request loop in #general that flooded the
+  // server and eventually dropped the socket. Keep the latest callback in
+  // a ref and call it once.
+  const hydrateRef = useRef(onHydrate)
+  useEffect(() => { hydrateRef.current = onHydrate })
+  useEffect(() => { hydrateRef.current() }, [])
 
   const toggleCollapsed = () => {
     setCollapsed((prev) => {

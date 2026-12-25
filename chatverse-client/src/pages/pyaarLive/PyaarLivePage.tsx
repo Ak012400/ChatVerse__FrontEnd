@@ -9,7 +9,9 @@ import Button from '../../components/ui/Button'
 import Card from '../../components/ui/Card'
 import Loader from '../../components/ui/Loader'
 import SoundboardTray from '../../components/sound/SoundboardTray'
+import CoupleMediaStage from '../../components/pyaarLive/CoupleMediaStage'
 import { useToastStore } from '../../stores/toastStore'
+import { useAuthStore } from '../../stores/authStore'
 import { usePyaarLiveStore } from '../../stores/pyaarLiveStore'
 import { usePyaarLiveHub } from '../../hooks/usePyaarLiveHub'
 import type {
@@ -86,8 +88,9 @@ export default function PyaarLivePage() {
 
   return (
     <div className="h-full overflow-y-auto px-4 sm:px-8 py-6 sm:py-10">
-      <div className="max-w-3xl mx-auto cv-fade-up">
-        <Header show={show} />
+      {/* The spectator grid gets more width so 3 couples fit per row. */}
+      <div className={`${phase === 'spectator' ? 'max-w-5xl' : 'max-w-3xl'} mx-auto cv-fade-up`}>
+        <Header show={show} compact={phase === 'spectator' || phase === 'couple-chat'} />
 
         <div className="mt-6 cv-tab-slide" key={phase}>
           {loading && !show && !registration ? (
@@ -95,6 +98,7 @@ export default function PyaarLivePage() {
           ) : phase === 'couple-chat' && myCouple ? (
             <CoupleChatView
               myCouple={myCouple}
+              show={show}
               draft={draft} setDraft={setDraft}
               sending={sending}
               onSend={async () => {
@@ -194,7 +198,29 @@ function derivePhase(show: ShowDto | null, myCouple: MyCoupleDto | null): Phase 
 
 // ─── Header ─────────────────────────────────────────────────
 
-function Header({ show }: { show: ShowDto | null }) {
+function Header({ show, compact }: { show: ShowDto | null; compact?: boolean }) {
+  // During the live show the big intro card only pushed the action down —
+  // the show bar below carries LIVE / round / timer, so keep just a title.
+  if (compact && show?.status === 'live') {
+    return (
+      <div className="flex items-center gap-3 mb-4">
+        <div
+          className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white cv-halo"
+          style={{ background: 'linear-gradient(135deg, var(--color-accent) 0%, #ec4899 100%)' }}
+        >
+          <Theater size={17} />
+        </div>
+        <h1 className="text-lg sm:text-xl font-semibold leading-tight cv-text-gradient">PYAAR LIVE</h1>
+        <Link
+          to="/about#pyaar-live"
+          className="ml-auto inline-flex items-center gap-1.5 text-xs text-[var(--color-accent-fg)] hover:text-[var(--color-accent)] transition-colors"
+        >
+          <BookOpen size={12} />
+          <span>Rules</span>
+        </Link>
+      </div>
+    )
+  }
   return (
     <div className="cv-aurora rounded-2xl p-5 border border-[var(--color-line)] bg-[var(--color-surface-1)] mb-6">
       <div className="flex items-start gap-3">
@@ -261,7 +287,12 @@ function LobbyView({
   onRegister: () => void
   onRefreshShow: () => void
 }) {
-  useEffect(() => { onRefreshShow() }, [onRefreshShow])
+  // Check for a live show ONCE when the lobby opens. The parent passes an
+  // inline arrow, so depending on it re-ran this on every parent render and
+  // spammed GetActiveShow (and the server log with "No live show").
+  const refreshRef = useRef(onRefreshShow)
+  useEffect(() => { refreshRef.current = onRefreshShow })
+  useEffect(() => { refreshRef.current() }, [])
   return (
     <Card padding="lg" className="flex flex-col items-center gap-3 text-center">
       <div className="w-12 h-12 rounded-2xl bg-[var(--color-accent-soft)] text-[var(--color-accent-fg)] inline-flex items-center justify-center cv-halo">
@@ -273,9 +304,10 @@ function LobbyView({
       <p className="text-sm text-[var(--color-fg-dim)] max-w-md">
         20 voyagers get picked. 10 couples. 4 rounds. One winning pair. The audience eliminates after Round 2, then crowns the top three.
       </p>
+      <div className="w-full max-w-lg my-1"><RoundStepper current={0} /></div>
       {registration?.nextEventAt && <NextEventLine iso={registration.nextEventAt} />}
       <Button variant="primary" size="lg" loading={busy} onClick={onRegister} leftIcon={<Heart size={16} />}>
-        I\'m in
+        I'm in
       </Button>
     </Card>
   )
@@ -287,10 +319,11 @@ function CountdownView({ nextEventAt, busy, onWithdraw }: { nextEventAt: string 
       <div className="w-12 h-12 rounded-2xl bg-[var(--color-accent-soft)] text-[var(--color-accent-fg)] inline-flex items-center justify-center cv-halo">
         <Sparkles size={22} />
       </div>
-      <h2 className="text-lg font-semibold">You\'re on the list</h2>
+      <h2 className="text-lg font-semibold">You're on the list</h2>
       <p className="text-sm text-[var(--color-fg-dim)] max-w-md">
-        Saturday 8pm IST you\'ll either be paired into a couple or you\'ll watch as a spectator. Either way you can vote on couples you\'re not in.
+        Saturday 8pm IST you'll either be paired into a couple or you'll watch as a spectator. Either way you can vote on couples you're not in.
       </p>
+      <div className="w-full max-w-lg my-1"><RoundStepper current={0} /></div>
       {nextEventAt && <NextEventLine iso={nextEventAt} />}
       <Button variant="secondary" size="sm" loading={busy} onClick={onWithdraw}>Withdraw</Button>
     </Card>
@@ -315,30 +348,63 @@ function NextEventLine({ iso }: { iso: string }) {
 // ─── Couple chat ────────────────────────────────────────────
 
 function CoupleChatView({
-  myCouple, draft, setDraft, sending, onSend,
+  myCouple, show, draft, setDraft, sending, onSend,
 }: {
   myCouple: MyCoupleDto
+  show: ShowDto | null
   draft: string; setDraft: (s: string) => void
   sending: boolean; onSend: () => void
 }) {
+  const tint = COUPLE_TINTS[myCouple.coupleNumber] ?? '#8b5cf6'
+  const me = useAuthStore((s) => s.user?.username) ?? 'You'
+  // Where we stand: rank among couples still in the show, by votes.
+  const alive = (show?.couples ?? []).filter((c) => !c.eliminated).sort((a, b) => b.voteCount - a.voteCount)
+  const rank = alive.findIndex((c) => c.id === myCouple.id) + 1
+  const atRisk = rank > 0 && myCouple.currentRound <= 2 && alive.length > 3 && rank > alive.length - 3
+
+  const scrollRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [myCouple.messages.length])
+
   return (
-    <Card padding="md" className="flex flex-col" style={{ height: '75vh' }}>
-      <div className="flex items-center justify-between pb-3 border-b border-[var(--color-line)]">
-        <div>
-          <div className="text-sm font-medium text-[var(--color-fg)]">{myCouple.codename} · with {myCouple.partnerUsername}</div>
-          <div className="text-[10px] uppercase tracking-wider text-[var(--color-fg-faint)]">
-            Round {myCouple.currentRound} · {myCouple.currentRoundLabel}
-          </div>
+    <Card padding="md" className="flex flex-col cv-pyaar-tile" style={{ height: '78vh', ['--tile-tint' as any]: tint } as React.CSSProperties}>
+      <div className="flex items-center gap-3 pb-3 border-b border-[var(--color-line)]">
+        <AvatarPair a={me} b={myCouple.partnerUsername} tint={tint} />
+        <div className="min-w-0 flex-1">
+          <div className="text-[10px] uppercase tracking-wider font-medium" style={{ color: tint }}>{myCouple.codename}</div>
+          <div className="text-sm font-medium text-[var(--color-fg)] truncate">You & {myCouple.partnerUsername}</div>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1 text-xs text-[var(--color-fg-dim)]">
-            <Vote size={12} /> {myCouple.voteCount}
-          </span>
-          {myCouple.currentRoundEndsAt && <Countdown iso={myCouple.currentRoundEndsAt} />}
+        <div className="flex flex-col items-end gap-1">
+          <div className="flex items-center gap-2">
+            {rank > 0 && (
+              <span className={`text-[11px] font-semibold tabular-nums px-1.5 h-5 inline-flex items-center rounded ${rank === 1 ? 'bg-amber-500/15 text-amber-300' : 'bg-[var(--color-surface-2)] text-[var(--color-fg-dim)]'}`}>
+                #{rank}
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1 text-xs text-[var(--color-fg-dim)] tabular-nums" title="Audience votes">
+              <Vote size={12} /> {myCouple.voteCount}
+            </span>
+            {myCouple.currentRoundEndsAt && <Countdown iso={myCouple.currentRoundEndsAt} />}
+          </div>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto py-3 flex flex-col gap-2">
+      <div className="pt-3"><RoundStepper current={myCouple.currentRound} /></div>
+      {atRisk && (
+        <div className="mt-2 text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/25 rounded-md px-2.5 py-1.5">
+          You’re in the bottom 3 right now — the lowest three couples leave after Round 2. Go live and win the audience over!
+        </div>
+      )}
+
+      <CoupleLiveControl
+        coupleId={myCouple.id}
+        eliminated={myCouple.eliminated}
+        tint={tint}
+      />
+
+      <div ref={scrollRef} className="flex-1 overflow-y-auto py-3 flex flex-col gap-2">
         {myCouple.messages.length === 0 && (
           <div className="text-xs text-[var(--color-fg-faint)] text-center py-6">
             No messages yet. Open with anything.
@@ -366,6 +432,49 @@ function CoupleChatView({
         </Button>
       </div>
     </Card>
+  )
+}
+
+/** The couple's own "go live" switch: turns on the voice/camera stage
+ *  for their partner and every spectator watching them. */
+function CoupleLiveControl({ coupleId, eliminated, tint }: { coupleId: string; eliminated: boolean; tint: string }) {
+  const { toggleCoupleVideo } = usePyaarLiveHub()
+  const { showToast } = useToastStore()
+  const [live, setLive] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const liveRef = useRef(false)
+  useEffect(() => { liveRef.current = live }, [live])
+  // Leaving the page takes the couple off air (spectators would otherwise
+  // see "live" with nobody broadcasting).
+  useEffect(() => () => { if (liveRef.current) toggleCoupleVideo(false).catch(() => {}) },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [])
+
+  if (eliminated) return null
+  const toggle = async () => {
+    if (busy) return
+    setBusy(true)
+    try {
+      const r = await toggleCoupleVideo(!live)
+      setLive(r.videoActive)
+    } catch (err: any) {
+      showToast({ type: 'error', title: 'Could not change live state', message: err?.message ?? 'Try again.', duration: 4000 })
+    } finally { setBusy(false) }
+  }
+  return (
+    <div className="pt-3">
+      <div className={`flex items-center justify-between gap-2 rounded-lg px-3 py-2 border
+        ${live ? 'border-rose-500/40 bg-rose-500/10' : 'border-[var(--color-line)] bg-[var(--color-surface-2)]'}`}>
+        <span className="text-[12px] text-[var(--color-fg-dim)] inline-flex items-center gap-2">
+          {live && <span className="w-2 h-2 rounded-full bg-rose-400 animate-pulse" />}
+          {live ? 'You’re on air — your partner and the audience hear you.' : 'Talk out loud with your partner — the audience can listen in.'}
+        </span>
+        <Button size="sm" variant={live ? 'secondary' : 'primary'} loading={busy} onClick={toggle} leftIcon={live ? <VideoOff size={12} /> : <Video size={12} />}>
+          {live ? 'End live' : 'Go live'}
+        </Button>
+      </div>
+      {live && <CoupleMediaStage coupleId={coupleId} tint={tint} publish />}
+    </div>
   )
 }
 
@@ -477,6 +586,10 @@ function SpectatorViewBlock({
 
   const alive = spectator.filter((c) => !c.eliminated)
   const dead  = spectator.filter((c) => c.eliminated)
+  // Rank by votes (ties keep couple order) — drives the leaderboard and
+  // the #n badge on each tile.
+  const ranked = [...alive].sort((a, b) => b.voteCount - a.voteCount || a.coupleNumber - b.coupleNumber)
+  const rankOf = new Map(ranked.map((c, i) => [c.id, i + 1]))
 
   return (
     <div className="relative">
@@ -485,12 +598,20 @@ function SpectatorViewBlock({
 
       <ShowHeaderBar show={show} aliveCount={alive.length} totalCount={spectator.length} />
 
+      <Leaderboard
+        couples={ranked}
+        myVote={myVote}
+        round={show.currentRound}
+        onOpen={handleOpenCouple}
+      />
+
       {/* Couple tile grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4 cv-stagger">
         {alive.map((c) => (
           <CoupleTile
             key={c.id}
             c={c}
+            rank={rankOf.get(c.id) ?? 0}
             round={show.currentRound}
             voted={myVote === c.id}
             onOpen={() => handleOpenCouple(c.id)}
@@ -554,31 +675,91 @@ function ShowHeaderBar({
   show, aliveCount, totalCount,
 }: { show: ShowDto; aliveCount: number; totalCount: number }) {
   return (
-    <Card padding="md" className="flex items-center gap-3 flex-wrap">
-      <div className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-medium text-rose-300 bg-rose-500/15 px-2 h-5 rounded-full border border-rose-500/30">
-        <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
-        LIVE
+    <Card padding="md" className="flex flex-col gap-3">
+      <div className="flex items-center gap-3 flex-wrap">
+        <div className="inline-flex items-center gap-1.5 text-[10px] uppercase tracking-wider font-medium text-rose-300 bg-rose-500/15 px-2 h-5 rounded-full border border-rose-500/30">
+          <span className="w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse" />
+          LIVE
+        </div>
+        <div className="text-sm text-[var(--color-fg)]">
+          Round {show.currentRound} <span className="text-[var(--color-fg-dim)]">· {show.currentRoundLabel}</span>
+        </div>
+        {show.currentRoundEndsAt && <Countdown iso={show.currentRoundEndsAt} />}
+        <div className="ml-auto flex items-center gap-3 text-xs text-[var(--color-fg-dim)]">
+          <span className="inline-flex items-center gap-1">
+            <Heart size={12} className="text-rose-400" /> {aliveCount}/{totalCount} couples
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Eye size={12} /> {show.spectatorCount.toLocaleString()} watching
+          </span>
+        </div>
       </div>
-      <div className="text-sm text-[var(--color-fg)]">
-        Round {show.currentRound} <span className="text-[var(--color-fg-dim)]">· {show.currentRoundLabel}</span>
+      <RoundStepper current={show.currentRound} />
+    </Card>
+  )
+}
+
+/** Who's ahead right now — the audience's one-glance answer. */
+function Leaderboard({
+  couples, myVote, round, onOpen,
+}: {
+  couples: SpectatorCoupleRow[]
+  myVote: string | null
+  round: number
+  onOpen: (coupleId: string) => void
+}) {
+  if (couples.length === 0) return null
+  const top = couples[0]?.voteCount || 1
+  const cutoff = round <= 2 && couples.length > 3 ? couples.length - 3 : null
+  return (
+    <Card padding="md" className="mt-4">
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="text-[11px] uppercase tracking-wider font-medium text-[var(--color-fg-faint)] inline-flex items-center gap-1.5">
+          <Trophy size={12} /> Leaderboard
+        </div>
+        <div className="text-[11px] text-[var(--color-fg-faint)]">
+          {myVote ? 'You have 1 vote — tap Vote on another couple to move it.' : 'You have 1 vote — give it to your favourite couple.'}
+        </div>
       </div>
-      <div className="ml-auto flex items-center gap-3 text-xs text-[var(--color-fg-dim)]">
-        <span className="inline-flex items-center gap-1">
-          <Heart size={12} className="text-rose-400" /> {aliveCount}/{totalCount} couples
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <Eye size={12} /> {show.spectatorCount.toLocaleString()} watching
-        </span>
-        <span className="text-[10px] uppercase tracking-wider">hosted by {show.hostedBy}</span>
-      </div>
+      <ol className="flex flex-col gap-1.5">
+        {couples.slice(0, 5).map((c, i) => {
+          const tint = COUPLE_TINTS[c.coupleNumber] ?? '#8b5cf6'
+          const pct = Math.round((c.voteCount / top) * 100)
+          return (
+            <li key={c.id}>
+              <button onClick={() => onOpen(c.id)} className="cv-press w-full flex items-center gap-3 text-left group">
+                <span className={`w-6 text-center text-xs font-semibold tabular-nums ${i === 0 ? 'text-amber-300' : 'text-[var(--color-fg-faint)]'}`}>
+                  {i === 0 ? <Crown size={13} className="inline -mt-0.5" /> : `#${i + 1}`}
+                </span>
+                <span className="w-28 sm:w-40 min-w-0">
+                  <span className="block text-[10px] uppercase tracking-wider font-medium truncate" style={{ color: tint }}>{c.codename}</span>
+                  <span className="block text-xs text-[var(--color-fg)] truncate group-hover:underline">{c.memberA} & {c.memberB}</span>
+                </span>
+                <span className="flex-1 h-2 rounded-full bg-[var(--color-surface-2)] overflow-hidden">
+                  <span className="block h-full rounded-full transition-[width] duration-500" style={{ width: `${c.voteCount ? Math.max(pct, 4) : 0}%`, background: tint }} />
+                </span>
+                <span className="w-16 text-right text-xs tabular-nums text-[var(--color-fg-dim)]">
+                  {c.voteCount} {myVote === c.id && <span className="text-[var(--color-accent-fg)]">· you</span>}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+      {cutoff !== null && (
+        <div className="mt-3 text-[11px] text-rose-300/90">
+          After Round 2 the bottom 3 couples are eliminated — your vote can save one.
+        </div>
+      )}
     </Card>
   )
 }
 
 function CoupleTile({
-  c, round, voted, onOpen, onVote, onReaction,
+  c, rank, round, voted, onOpen, onVote, onReaction,
 }: {
   c: SpectatorCoupleRow
+  rank: number
   round: number
   voted: boolean
   onOpen: () => void
@@ -589,28 +770,31 @@ function CoupleTile({
   const tileStyle = { ['--tile-tint' as any]: tint } as React.CSSProperties
   return (
     <div
-      className={`cv-pyaar-tile p-3 ${c.eliminated ? 'is-eliminated' : ''}`}
+      className={`cv-pyaar-tile p-3 ${c.eliminated ? 'is-eliminated' : ''} ${voted ? 'ring-2 ring-[var(--color-accent)]' : ''}`}
       style={tileStyle}
     >
-      {/* Top row — codename, members, live indicators */}
+      {/* Top row — avatars, codename, members, live indicators */}
       <div className="flex items-start justify-between gap-2 mb-2">
         <button
           onClick={onOpen}
-          className="text-left min-w-0 flex-1 cv-press"
+          className="text-left min-w-0 flex-1 cv-press flex items-center gap-2.5"
           aria-label={`Open ${c.codename}`}
         >
-          <div className="text-[10px] uppercase tracking-wider font-medium" style={{ color: tint }}>
-            {c.codename}
-          </div>
-          <div className="text-sm font-medium text-[var(--color-fg)] truncate">
-            {c.memberA} <span className="text-[var(--color-fg-faint)]">&</span> {c.memberB}
-          </div>
+          <AvatarPair a={c.memberA} b={c.memberB} tint={tint} size={30} />
+          <span className="min-w-0 block">
+            <span className="block text-[10px] uppercase tracking-wider font-medium" style={{ color: tint }}>
+              {rank > 0 && <span className="mr-1 text-[var(--color-fg-faint)]">#{rank}</span>}{c.codename}
+            </span>
+            <span className="block text-sm font-medium text-[var(--color-fg)] truncate">
+              {c.memberA} <span className="text-[var(--color-fg-faint)]">&</span> {c.memberB}
+            </span>
+          </span>
         </button>
         <div className="flex flex-col items-end gap-1 shrink-0">
           {c.videoActive && (
             <span className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wider text-rose-300">
               <span className="cv-pyaar-video-dot" />
-              live cam
+              on air
             </span>
           )}
           <span className="inline-flex items-center gap-1 text-[10px] text-[var(--color-fg-faint)] tabular-nums">
@@ -762,53 +946,8 @@ function DrilledStage({
           </div>
         </div>
 
-        {/* Cam panel — when the couple is broadcasting we'd embed
-            the LiveKit player here. Today we render a polished
-            gradient stage with the couple's tint + animated "🎧 audio
-            only" badge instead of debug text. The LiveKit wiring is
-            ready in the backend (videoActive flag is honoured), so
-            swapping this block to <LiveKitRoom> later is one edit. */}
-        {c.videoActive && (
-          <div className="px-3 pt-3">
-            <div
-              className="relative aspect-video rounded-lg overflow-hidden border border-[var(--color-line)] flex items-center justify-center"
-              style={{
-                background:
-                  `radial-gradient(circle at 30% 30%, ${tint}33, transparent 60%),` +
-                  `radial-gradient(circle at 70% 70%, ${tint}22, transparent 65%),` +
-                  `linear-gradient(135deg, rgba(0,0,0,0.6), rgba(0,0,0,0.85))`,
-              }}
-            >
-              {/* Animated waveform-ish bars — uses Tailwind's
-                  `animate-pulse` with staggered delays so we don't
-                  need a custom @keyframes. */}
-              <div className="flex items-end gap-1 h-10">
-                {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-                  <span
-                    key={i}
-                    className="w-1.5 rounded-full animate-pulse"
-                    style={{
-                      background: tint,
-                      height: `${30 + ((i * 13 + 11) % 70)}%`,
-                      animationDelay: `${i * 120}ms`,
-                      animationDuration: `${1100 + ((i * 37) % 700)}ms`,
-                    }}
-                  />
-                ))}
-              </div>
-              <span
-                className="absolute top-2 right-2 text-[10px] uppercase tracking-wider font-medium px-2 py-0.5 rounded-full"
-                style={{
-                  background: 'rgba(0,0,0,0.55)',
-                  color: tint,
-                  border: `1px solid ${tint}66`,
-                }}
-              >
-                🎧 audio only
-              </span>
-            </div>
-          </div>
-        )}
+        {/* Live stage — real audio (and camera, if on) from the couple. */}
+        {c.videoActive && <CoupleMediaStage coupleId={c.id} tint={tint} publish={false} />}
 
         {/* Messages */}
         <div ref={setScrollRef} className="flex-1 overflow-y-auto p-3 flex flex-col gap-2">
@@ -882,7 +1021,7 @@ function EliminatedCard({
       {open && (
         <div className="mt-3 pt-3 border-t border-[var(--color-line)] flex flex-col gap-1.5 max-h-[40vh] overflow-y-auto">
           {row.messages.length === 0 ? (
-            <div className="text-[10px] text-[var(--color-fg-faint)] italic">They didn\'t say much.</div>
+            <div className="text-[10px] text-[var(--color-fg-faint)] italic">They didn't say much.</div>
           ) : (
             row.messages.map((m) => (
               <div key={m.id} className="text-xs">
@@ -952,6 +1091,55 @@ function HistoryRail({ items }: { items: ReturnType<typeof usePyaarLiveStore.get
         ))}
       </div>
     </div>
+  )
+}
+
+// ─── Small shared pieces ────────────────────────────────────
+
+const ROUNDS = [
+  { n: 1, label: 'Icebreaker' },
+  { n: 2, label: 'Free chat' },
+  { n: 3, label: 'Deeper Q’s' },
+  { n: 4, label: 'Final pitch' },
+]
+
+/** Round 1 → 4 with the elimination point between 2 and 3. */
+function RoundStepper({ current }: { current: number }) {
+  return (
+    <div className="flex items-center gap-1" aria-label={current ? `Round ${current} of 4` : 'Show format'}>
+      {ROUNDS.map((r, i) => {
+        const done = current > r.n
+        const now = current === r.n
+        return (
+          <div key={r.n} className="contents">
+            {i === 2 && (
+              <span className="shrink-0 text-[10px] text-rose-300/80 px-0.5" title="Bottom 3 couples leave here">✂</span>
+            )}
+            <div className="flex-1 min-w-0">
+              <div className={`h-1.5 rounded-full ${now ? 'bg-gradient-to-r from-[var(--color-accent)] to-[#ec4899] animate-pulse' : done ? 'bg-[var(--color-accent)]' : 'bg-[var(--color-surface-2)]'}`} />
+              <div className={`mt-1 text-[10px] truncate ${now ? 'text-[var(--color-fg)] font-medium' : 'text-[var(--color-fg-faint)]'}`}>
+                <span className="hidden sm:inline">R{r.n} · </span>{r.label}
+              </div>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Two overlapping initials — gives every couple a face on the grid. */
+function AvatarPair({ a, b, tint, size = 36 }: { a: string; b: string; tint: string; size?: number }) {
+  const s = { width: size, height: size, fontSize: Math.round(size * 0.4) }
+  return (
+    <span className="relative inline-flex shrink-0" style={{ width: size * 1.6, height: size }} aria-hidden="true">
+      <span className="absolute left-0 top-0 rounded-full inline-flex items-center justify-center font-semibold text-white ring-2 ring-[var(--color-surface-1)]" style={{ ...s, background: tint }}>
+        {a.slice(0, 1).toUpperCase()}
+      </span>
+      <span className="absolute top-0 rounded-full inline-flex items-center justify-center font-semibold text-white ring-2 ring-[var(--color-surface-1)]" style={{ ...s, left: size * 0.6, background: `color-mix(in srgb, ${tint} 60%, #111)` }}>
+        {b.slice(0, 1).toUpperCase()}
+      </span>
+    </span>
   )
 }
 

@@ -8,6 +8,7 @@ import TechNewsPanel from '../../components/chat/TechNewsPanel'
 import RollingQuizPanel from '../../components/chat/RollingQuizPanel'
 import PollComposerSheet from '../../components/polls/PollComposerSheet'
 import PollCard from '../../components/polls/PollCard'
+import { useRoomAccess, RoomAccessGate, RoomRequestsButton } from '../../components/rooms/RoomAccess'
 import QuizRoomPage from '../games/QuizRoomPage'
 import EmojiPicker, { Theme } from 'emoji-picker-react'
 import * as nsfwjs from 'nsfwjs'
@@ -44,6 +45,8 @@ const EMPTY_POLLS: PollDto[] = []
 
 export default function ChatPage() {
   const { slug } = useParams()
+  // User-created rooms need the owner's approval (see RoomAccess).
+  const roomAccess = useRoomAccess(slug)
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
   const { showToast } = useToastStore()
@@ -343,6 +346,18 @@ export default function ChatPage() {
     )
   }
 
+  // Locked user-created room → request screen instead of an empty chat.
+  if (roomAccess.status && roomAccess.canEnter === false) {
+    return (
+      <RoomAccessGate
+        slug={slug}
+        name={roomAccess.name}
+        status={roomAccess.status}
+        onStatus={roomAccess.setStatus}
+      />
+    )
+  }
+
   const typing = typingUsers[slug] ?? []
   const messageList = messages[slug] ?? []
 
@@ -382,6 +397,8 @@ export default function ChatPage() {
               {embeddedGameSlug ? 'Game running' : 'Start a game'}
             </button>
           )}
+          {/* Room owner: people waiting for approval. */}
+          {slug && roomAccess.status === 'owner' && <RoomRequestsButton slug={slug} />}
           {/* Parity polish: in-room poll trigger. Visible everywhere
               there's a slug — every lounge can host a poll. */}
           {slug && (

@@ -21,6 +21,8 @@ interface StoryChainState {
   setCurrent:           (c: ChainState) => void
   setArchive:           (a: ArchivedChain[]) => void
   setMyTurnExpiresAt:   (iso: string | null) => void
+  /** TurnAssigned arrived — it's my turn now: open the writing box. */
+  applyTurnAssigned:    (expiresAt: string) => void
 
   /** Apply a freshly-pushed ContributionAdded to the local chain. */
   applyContribution:    (s: StoryContribution, total: number) => void
@@ -38,17 +40,27 @@ export const useStoryChainStore = create<StoryChainState>((set) => ({
   currentLoaded:   false,
   archiveLoaded:   false,
 
-  setCurrent: (c) => set(() => ({
+  setCurrent: (c) => set((st) => ({
     current: c,
     currentLoaded: true,
     // If the server says I no longer have the turn, clear the local
-    // countdown — otherwise leave it (the hook sets it from TurnAssigned).
-    myTurnExpiresAt: c.myTurn ? (undefined as unknown as string) : null,
+    // countdown — otherwise keep the one TurnAssigned gave us.
+    myTurnExpiresAt: c.myTurn ? st.myTurnExpiresAt : null,
   })),
 
   setArchive: (a) => set(() => ({ archive: a, archiveLoaded: true })),
 
   setMyTurnExpiresAt: (iso) => set(() => ({ myTurnExpiresAt: iso })),
+
+  // Before, TurnAssigned only stored the countdown: the toast said "your
+  // turn" but the page kept showing "You're #1 in the queue" with no
+  // writing box until a reload.
+  applyTurnAssigned: (expiresAt) => set((st) => ({
+    myTurnExpiresAt: expiresAt,
+    current: st.current
+      ? { ...st.current, myTurn: true, myQueuePosition: null, hasActiveTurn: true }
+      : st.current,
+  })),
 
   applyContribution: (s, total) =>
     set((st) => {

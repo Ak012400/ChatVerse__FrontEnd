@@ -20,6 +20,8 @@ import OpenMicRoomPage from './OpenMicRoomPage'
 import { useToastStore } from '../../stores/toastStore'
 import { useMehfilStore } from '../../stores/mehfilStore'
 import { useMehfilHub } from '../../hooks/useMehfilHub'
+import { useAuthStore } from '../../stores/authStore'
+import VoiceStage from '../../components/mehfil/VoiceStage'
 import type { MehfilRoomCard, MehfilTemplate } from '../../types/mehfil'
 
 // ============================================================
@@ -44,7 +46,7 @@ const TEMPLATE_LABEL: Record<MehfilTemplate, string> = {
   open_mic:    'Open mic',
   watch_party: 'Watch party',
   game_night:  'Game night',
-  podcast:     'Podcast',
+  podcast:     'Voice room',
   story_circle: 'Story circle',
   trivia:      'Trivia',
   talent_show: 'Talent show',
@@ -55,7 +57,8 @@ const TEMPLATE_LABEL: Record<MehfilTemplate, string> = {
 /// Templates exposed in the room-creation flow. Existing rooms with
 /// other templateKinds remain openable via Discover, but the host can
 /// only create new rooms in these two flavours going forward.
-const CREATE_FLOW_TEMPLATES: MehfilTemplate[] = ['debate', 'roast']
+// 'podcast' is the multi-speaker Voice room (host + up to N open mics).
+const CREATE_FLOW_TEMPLATES: MehfilTemplate[] = ['debate', 'roast', 'podcast']
 
 // ── Template palettes — each Mehfil template gets its own colour
 //   pair. Wired into the room stage via CSS vars; aurora + bubbles +
@@ -147,7 +150,7 @@ export default function MehfilPage() {
         if (cancelled) return
         setOpenRoom(r.room, r.iAmHost, r.messages, r.attendees, r.tips)
 
-        const AUTO_START: MehfilTemplate[] = ['debate', 'roast', 'ghost_date', 'open_mic']
+        const AUTO_START: MehfilTemplate[] = ['debate', 'roast', 'ghost_date', 'open_mic', 'podcast']
         if (
           r.iAmHost &&
           r.room.status === 'scheduled' &&
@@ -168,6 +171,27 @@ export default function MehfilPage() {
             // Non-fatal — the host can still start the StageBracket round
             // via the in-room "Start now" button. The only thing they
             // lose is automatic visibility in Discover's "Live" filter.
+          }
+        }
+
+        // Stage rooms (debate, roast, voice room…) have no "Join" button —
+        // opening one IS joining. Count the listener in the Mehfil
+        // audience, otherwise every live room showed "0 in room" in the
+        // header and in Discover. (Closing the room leaves again.)
+        if (
+          !r.iAmHost &&
+          r.room.status === 'live' &&
+          AUTO_START.includes(r.room.templateKind)
+        ) {
+          try {
+            const joined = await joinRoom(r.room.id)
+            if (!cancelled && joined) {
+              setOpenRoom({ ...r.room, ...joined }, false, r.messages, r.attendees, r.tips)
+            }
+          } catch (err: any) {
+            if (!cancelled && /cap/i.test(String(err?.message ?? ''))) {
+              showToast({ type: 'warning', title: 'Room is full', message: 'You can still look around, but the audience cap is reached.', duration: 4000 })
+            }
           }
         }
       } catch {
@@ -220,7 +244,7 @@ export default function MehfilPage() {
     // user scrolls the stage. Generic templates keep the old layout.
     const isTemplateRoom =
       !!openRoom &&
-      ['debate', 'roast', 'ghost_date', 'open_mic', 'podcast'].includes(openRoom.templateKind)
+      ['debate', 'roast', 'ghost_date', 'open_mic'].includes(openRoom.templateKind)
 
     if (isTemplateRoom) {
       return (
@@ -506,7 +530,7 @@ function Header({ onCreate }: { onCreate: () => void }) {
         <div className="flex-1 min-w-0">
           <h1 className="text-xl sm:text-2xl font-semibold leading-tight cv-text-gradient">Mehfil</h1>
           <p className="text-sm text-[var(--color-fg-dim)] mt-1">
-            Host your own room. Open mic, debate, story circle, watch party — eleven templates. Audience tips with virtual gifts (Phase 5 settles balance; today it\'s leaderboard glory).
+            Host your own room. Open mic, debate, story circle, watch party — eleven templates. Audience tips with virtual gifts (Phase 5 settles balance; today it's leaderboard glory).
           </p>
           <div className="flex items-center gap-3 mt-3">
             <Button variant="primary" size="sm" leftIcon={<Plus size={14} />} onClick={onCreate}>
@@ -670,7 +694,7 @@ function MinePanel({
     return (
       <Card padding="lg" className="text-center">
         <Mic size={26} className="mx-auto text-[var(--color-fg-faint)] mb-2" />
-        <div className="text-sm text-[var(--color-fg-dim)]">You haven\'t hosted yet.</div>
+        <div className="text-sm text-[var(--color-fg-dim)]">You haven't hosted yet.</div>
         <div className="text-xs text-[var(--color-fg-faint)] mt-1">Tap "Host a Mehfil" up top to schedule one.</div>
       </Card>
     )
@@ -843,6 +867,7 @@ function RoomDetailView({
 }) {
   const isLive = room.status === 'live'
   const palette = TEMPLATE_PALETTE[room.templateKind] ?? TEMPLATE_PALETTE.custom
+  const myUserId = useAuthStore((s) => s.user?.userId)
 
   // Auto-scroll the chat to the latest message when the count grows.
   const [chatRef, setChatRef] = useState<HTMLDivElement | null>(null)
@@ -913,8 +938,8 @@ function RoomDetailView({
       </div>
 
       {/* Host lifecycle — gated on iAmHost from server so audience
-          never sees the Start/End buttons even if they\'re looking
-          at someone else\'s scheduled room. */}
+          never sees the Start/End buttons even if they're looking
+          at someone else's scheduled room. */}
       {iAmHost && (
         <div className="mt-3"><HostBar room={room} onStart={onStart} onEnd={onEnd} /></div>
       )}
@@ -930,6 +955,11 @@ function RoomDetailView({
             <Button size="sm" variant="primary" onClick={onJoin}>Join</Button>
           </div>
         </div>
+      )}
+
+      {/* Voice room — live multi-speaker stage. */}
+      {isLive && room.templateKind === 'podcast' && myUserId && (
+        <div className="mt-3"><VoiceStage roomId={room.id} myUserId={myUserId} iAmHost={iAmHost} /></div>
       )}
 
       {/* Chat */}

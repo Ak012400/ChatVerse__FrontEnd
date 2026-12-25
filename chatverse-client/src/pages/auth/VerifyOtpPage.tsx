@@ -5,6 +5,7 @@ import { authApi } from '../../api/auth'
 import { useAuthStore } from '../../stores/authStore'
 import Button from '../../components/ui/Button'
 import Logo from '../../components/ui/Logo'
+import { postLoginPath } from '../../lib/postLoginRedirect'
 
 export default function VerifyOtpPage() {
   const location = useLocation()
@@ -67,7 +68,7 @@ export default function VerifyOtpPage() {
         },
         data.token,
       )
-      navigate('/chat')
+      navigate(postLoginPath())
     } catch (err: any) {
       setError(err.response?.data?.error ?? 'Invalid code')
       setOtp(['', '', '', '', '', ''])

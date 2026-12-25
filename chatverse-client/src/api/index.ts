@@ -23,9 +23,23 @@ export const roomsApi = {
   }) => api.post('/rooms', data),
   previewByInvite: (token: string) =>
     api.get(`/rooms/join/${token}`),
-  /** Actually join (adds to user's joined-rooms set). Works for guests too. */
+  /** Use an invite. For a user-created room this files an entry request
+   *  (data.status = 'pending') unless you're the owner or already approved. */
   joinByInvite: (token: string) =>
     api.post(`/rooms/join/${token}`),
+  /** Your entry status: open | owner | approved | pending | declined | none. */
+  access: (slug: string) =>
+    api.get(`/rooms/${slug}/access`),
+  /** Ask the owner to let you in (from inside the app). */
+  requestEntry: (slug: string) =>
+    api.post(`/rooms/${slug}/request`),
+  /** Owner only — pending entry requests. */
+  requests: (slug: string) =>
+    api.get(`/rooms/${slug}/requests`),
+  approve: (slug: string, userId: string) =>
+    api.post(`/rooms/${slug}/requests/${userId}/approve`),
+  decline: (slug: string, userId: string) =>
+    api.post(`/rooms/${slug}/requests/${userId}/decline`),
   /** Private rooms the current user has joined. */
   mine: () =>
     api.get('/rooms/mine'),
