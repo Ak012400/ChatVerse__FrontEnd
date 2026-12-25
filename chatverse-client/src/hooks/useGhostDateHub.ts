@@ -106,7 +106,7 @@ export function useGhostDateHub() {
     hub.on('GhostDateOutcome', (payload: GhostDateOutcomeEvent) => {
       if (!payload?.id) return
       useGhostDateStore.getState().applyOutcome(
-        payload.id, payload.outcome, payload.theirDisplay,
+        payload.id, payload.outcome, payload.theirDisplay, payload.theirUserId,
       )
       const titles: Record<typeof payload.outcome, string> = {
         mutual_reveal: '✨  Both said yes — meet your match',

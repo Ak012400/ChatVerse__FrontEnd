@@ -317,6 +317,21 @@ export interface ChessMovePushed {
   turnAfter: ChessColor
   result: ChessResult
   resultDetail: string | null
+  clock?: ChessClock | null
+}
+
+/** Chess clock. whiteMs / blackMs are each side's time left at
+ *  turnStartedAtUtc — the side to move keeps running down from there.
+ *  The server alone decides a flag fall; this is for display. */
+export interface ChessClock {
+  baseMinutes: number
+  incrementSeconds: number
+  whiteMs: number
+  blackMs: number
+  turnStartedAtUtc: string | null
+  serverNowUtc: string
+  /** Local Date.now() when this arrived (set by the store). */
+  receivedAtMs?: number
 }
 
 export interface ChessStateSnapshot {
@@ -328,6 +343,9 @@ export interface ChessStateSnapshot {
   whitePlayerName: string | null
   blackPlayerId: string | null
   blackPlayerName: string | null
+  clock?: ChessClock | null
+  /** Why it ended — "Checkmate", "Time out", "Stalemate"… */
+  resultDetail?: string | null
 }
 
 // ─── Director-mode + reconnect-grace events ────────────────────

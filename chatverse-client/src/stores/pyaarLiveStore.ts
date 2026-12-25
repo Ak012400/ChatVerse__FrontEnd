@@ -38,6 +38,7 @@ interface PyaarLiveState {
   applyElimination: (ids: string[]) => void
   applyShowEnded:   (winners: Array<{ coupleId: string; rank: number }>) => void
   applyVoteChange:  (coupleId: string) => void
+  applyVoteCounts:  (counts: Array<{ coupleId: string; voteCount: number }>) => void
 
   // Ecosystem
   setDrilled:       (d: DrilledCoupleView | null) => void
@@ -118,6 +119,21 @@ export const usePyaarLiveStore = create<PyaarLiveState>((set) => ({
     }),
 
   applyVoteChange: (coupleId) => set(() => ({ myVote: coupleId })),
+
+  // Live tally from the server (VoteCountsChanged) — keeps every
+  // leaderboard / tile / drilled view in step, not just the voter's.
+  applyVoteCounts: (counts) =>
+    set((s) => {
+      const by = new Map(counts.map((c) => [c.coupleId, c.voteCount]))
+      const pick = <T extends { id: string; voteCount: number }>(c: T): T =>
+        by.has(c.id) ? { ...c, voteCount: by.get(c.id)! } : c
+      return {
+        show: s.show ? { ...s.show, couples: s.show.couples.map(pick) } : s.show,
+        spectator: s.spectator.map(pick),
+        drilled: s.drilled ? { ...s.drilled, couple: pick(s.drilled.couple) } : s.drilled,
+        myCouple: s.myCouple && by.has(s.myCouple.id) ? { ...s.myCouple, voteCount: by.get(s.myCouple.id)! } : s.myCouple,
+      }
+    }),
 
   // ─── Ecosystem actions ───────────────────────────────────────
 

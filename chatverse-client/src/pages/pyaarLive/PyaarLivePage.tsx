@@ -383,7 +383,7 @@ function CoupleChatView({
                 #{rank}
               </span>
             )}
-            <span className="inline-flex items-center gap-1 text-xs text-[var(--color-fg-dim)] tabular-nums" title="Audience votes">
+            <span className="inline-flex items-center gap-1 text-xs text-[var(--color-fg-dim)] tabular-nums" title="Audience votes" data-testid="my-couple-votes">
               <Vote size={12} /> {myCouple.voteCount}
             </span>
             {myCouple.currentRoundEndsAt && <Countdown iso={myCouple.currentRoundEndsAt} />}
@@ -822,7 +822,7 @@ function CoupleTile({
 
       {/* Footer — vote count + vote CTA + drill-in */}
       <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-line)]">
-        <span className="inline-flex items-center gap-1 text-[11px] text-[var(--color-fg-dim)] tabular-nums">
+        <span className="inline-flex items-center gap-1 text-[11px] text-[var(--color-fg-dim)] tabular-nums" data-testid={`votes-${c.id}`}>
           <Vote size={11} /> {c.voteCount}
         </span>
         <div className="flex gap-1">

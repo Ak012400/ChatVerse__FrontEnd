@@ -7,6 +7,7 @@ import {
 import Button from '../../components/ui/Button'
 import Card from '../../components/ui/Card'
 import Loader from '../../components/ui/Loader'
+import ConnectButton from '../../components/connections/ConnectButton'
 import { useToastStore } from '../../stores/toastStore'
 import { useGhostDateStore } from '../../stores/ghostDateStore'
 import { useGhostDateHub } from '../../hooks/useGhostDateHub'
@@ -539,8 +540,11 @@ function OutcomeView({ activeDate }: { activeDate: ActiveGhostDate }) {
       <h2 className="text-xl font-semibold cv-text-gradient">{titles[o]}</h2>
       <p className="text-sm text-[var(--color-fg-dim)] max-w-md">{bodies[o]}</p>
       {o === 'mutual_reveal' && (
-        <div className="mt-2 text-sm text-[var(--color-fg)] font-medium">
-          {activeDate.theirDisplay}
+        <div className="mt-2 flex flex-col items-center gap-2">
+          <div className="text-sm text-[var(--color-fg)] font-medium">{activeDate.theirDisplay}</div>
+          {/* Both chose to reveal → one tap to stay in touch (and be able
+              to call each other). */}
+          {activeDate.theirUserId && <ConnectButton userId={activeDate.theirUserId} />}
         </div>
       )}
     </Card>

@@ -223,13 +223,29 @@ export function useGameHub() {
       }
     })
 
-    hub.on('LudoTurnSkipped', (p: { color: string }) => {
+    hub.on('LudoTurnSkipped', (p: { color: string; missed?: number; maxMissed?: number; autoMoved?: boolean }) => {
+      if (!p?.color) return
+      // Warn the player who's about to be removed (missed N of max in a row).
+      const mySeat = useGameStore.getState().ludo?.seats
+        .find((s) => s.userId === useAuthStore.getState().user?.userId)?.color
+      const isMine = mySeat === p.color
+      const left = (p.maxMissed ?? 3) - (p.missed ?? 1)
+      showToast({
+        type: isMine ? 'warning' : 'info',
+        title: p.autoMoved ? 'Moved for you' : 'Turn skipped',
+        message: isMine
+          ? `You ran out of time (${p.missed ?? 1}/${p.maxMissed ?? 3}).${left > 0 ? ` Miss ${left} more in a row and you're out of the game.` : ''}`
+          : `${p.color} ran out of time${p.autoMoved ? ' — a token was moved for them' : ''}.`,
+        duration: isMine ? 4500 : 2000,
+      })
+    })
+    hub.on('LudoPlayerRemoved', (p: { color: string; username: string; maxMissed: number }) => {
       if (!p?.color) return
       showToast({
-        type: 'info',
-        title: 'Turn skipped',
-        message: `${p.color} ran out of time.`,
-        duration: 2000,
+        type: 'warning',
+        title: `${p.username} is out`,
+        message: `${p.color} missed ${p.maxMissed} turns in a row and left the game.`,
+        duration: 4500,
       })
     })
 
@@ -804,10 +820,18 @@ export function useGameHub() {
 
   // ─── Chess methods ───────────────────────────────────────────────
   const submitChessMove = useCallback(async (
-    slug: string, san: string, uci: string, fenAfter: string,
+    slug: string, san: string, uci: string, fenAfter: string, outcome: string | null = null,
   ) => {
     await ensureConnected()
-    await connectionRef.current!.invoke('SubmitChessMove', slug, san, uci, fenAfter)
+    // outcome = "stalemate" when chess.js sees one after this move — the
+    // server then ends the game as a draw.
+    await connectionRef.current!.invoke('SubmitChessMoveWithOutcome', slug, san, uci, fenAfter, outcome)
+  }, [ensureConnected])
+
+  /** Host only, before the game starts: 3+2, 5+3, 10+5 or 15+10. */
+  const setChessTimeControl = useCallback(async (slug: string, minutes: number, increment: number) => {
+    await ensureConnected()
+    await connectionRef.current!.invoke('SetChessTimeControl', slug, minutes, increment)
   }, [ensureConnected])
 
   const resignChess = useCallback(async (slug: string) => {
@@ -922,6 +946,7 @@ export function useGameHub() {
     submitReaction,
     // Chess
     submitChessMove,
+    setChessTimeControl,
     resignChess,
     fetchChessState,
     // Join requests

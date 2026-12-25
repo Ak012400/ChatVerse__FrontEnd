@@ -18,7 +18,7 @@ interface GhostDateState {
   setThread:       (m: GhostDateMessage[]) => void
   appendMessage:   (m: GhostDateMessage) => void
   setHistory:      (h: GhostDateHistoryRow[]) => void
-  applyOutcome:    (id: string, outcome: ActiveGhostDate['outcome'], theirDisplay?: string | null) => void
+  applyOutcome:    (id: string, outcome: ActiveGhostDate['outcome'], theirDisplay?: string | null, theirUserId?: string | null) => void
   markLoaded:      () => void
 }
 
@@ -42,7 +42,7 @@ export const useGhostDateStore = create<GhostDateState>((set) => ({
 
   setHistory: (h) => set(() => ({ history: h })),
 
-  applyOutcome: (id, outcome, theirDisplay) =>
+  applyOutcome: (id, outcome, theirDisplay, theirUserId) =>
     set((s) => {
       if (!s.activeDate || s.activeDate.id !== id) return {}
       return {
@@ -50,6 +50,7 @@ export const useGhostDateStore = create<GhostDateState>((set) => ({
           ...s.activeDate,
           outcome,
           theirDisplay: theirDisplay ?? s.activeDate.theirDisplay,
+          theirUserId: theirUserId ?? s.activeDate.theirUserId ?? null,
         },
       }
     }),

@@ -127,6 +127,17 @@ export function usePyaarLiveHub() {
       usePyaarLiveStore.getState().applyCoupleVideoState(p.coupleId, p.videoActive)
     })
 
+    // Live vote tally — spectators (show group) and couple members
+    // (direct) both get it, so every count on screen stays current.
+    hub.on('VoteCountsChanged', (p: { counts?: Array<{ coupleId: string; voteCount: number }> }) => {
+      if (!p?.counts) return
+      usePyaarLiveStore.getState().applyVoteCounts(p.counts)
+    })
+    hub.on('MyCoupleVotes', (p: { coupleId: string; voteCount: number }) => {
+      if (!p?.coupleId) return
+      usePyaarLiveStore.getState().applyVoteCounts([p])
+    })
+
     hub.on('ReactionFlashed', (p: ReactionFlashedEvent) => {
       if (!p?.emoji) return
       usePyaarLiveStore.getState().pushReaction({

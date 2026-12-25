@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Chess, type Square } from 'chess.js'
 import { Chessboard } from 'react-chessboard'
-import { Crown } from 'lucide-react'
+import { Crown, Timer } from 'lucide-react'
 import { useAuthStore } from '../../stores/authStore'
 import { useGameStore } from '../../stores/gameStore'
-import type { ChessStateSnapshot } from '../../types/games'
+import type { ChessClock, ChessStateSnapshot } from '../../types/games'
 
 // ============================================================
 //  ChessBoardPanel — wraps react-chessboard + chess.js so the
@@ -31,8 +31,58 @@ import type { ChessStateSnapshot } from '../../types/games'
 interface Props {
   snapshot: ChessStateSnapshot
   isLoggedIn: boolean
-  /** Called when local validation accepts a move. Hub takes over. */
-  onMove: (san: string, uci: string, fenAfter: string) => void
+  /** Called when local validation accepts a move. Hub takes over.
+   *  outcome = 'stalemate' when the move leaves the other side with no
+   *  legal move and not in check (a draw). */
+  onMove: (san: string, uci: string, fenAfter: string, outcome: string | null) => void
+}
+
+/** Time left on one side's clock right now (display only — the server
+ *  decides when a flag falls). */
+function clockMsLeft(
+  clock: ChessClock, color: 'White' | 'Black', turn: 'White' | 'Black', result: string,
+): number {
+  const base = color === 'White' ? clock.whiteMs : clock.blackMs
+  if (!clock.turnStartedAtUtc || result !== 'InProgress' || turn !== color) return Math.max(0, base)
+  const elapsedAtReceipt = Date.parse(clock.serverNowUtc) - Date.parse(clock.turnStartedAtUtc)
+  const sinceReceipt = Date.now() - (clock.receivedAtMs ?? Date.now())
+  return Math.max(0, base - elapsedAtReceipt - sinceReceipt)
+}
+
+function formatClock(ms: number): string {
+  if (ms < 10_000) return `0:0${(ms / 1000).toFixed(1)}`     // 0:09.4 — last seconds in tenths
+  const total = Math.ceil(ms / 1000)
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+}
+
+function ClockFace({ snapshot, color }: { snapshot: ChessStateSnapshot; color: 'White' | 'Black' }) {
+  const clock = snapshot.clock
+  const running = !!clock?.turnStartedAtUtc && snapshot.result === 'InProgress' && snapshot.turn === color
+  const [, force] = useState(0)
+  useEffect(() => {
+    if (!running) return
+    const t = setInterval(() => force((n) => n + 1), 200)
+    return () => clearInterval(t)
+  }, [running])
+  if (!clock) return null
+  const ms = clockMsLeft(clock, color, snapshot.turn, snapshot.result)
+  const low = ms < 20_000
+  return (
+    <span
+      data-testid={`clock-${color.toLowerCase()}`}
+      className={[
+        'inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono tabular-nums text-sm border',
+        running
+          ? low
+            ? 'bg-[var(--color-danger-soft)] border-[var(--color-danger-fg)] text-[var(--color-danger-fg)] font-semibold'
+            : 'bg-[var(--color-accent-soft)] border-[var(--color-accent-fg)] text-[var(--color-fg)] font-semibold'
+          : 'bg-[var(--color-surface-2)] border-[var(--color-line)] text-[var(--color-fg-dim)]',
+      ].join(' ')}
+      aria-label={`${color} clock ${formatClock(ms)}`}
+    >
+      <Timer size={12} /> {formatClock(ms)}
+    </span>
+  )
 }
 
 export default function ChessBoardPanel({ snapshot, isLoggedIn, onMove }: Props) {
@@ -58,6 +108,8 @@ export default function ChessBoardPanel({ snapshot, isLoggedIn, onMove }: Props)
   const isMyTurn = useMemo(() => {
     if (snapshot.result !== 'InProgress') return false
     if (!isLoggedIn) return false
+    // Lobby: the clock isn't running yet, so nobody's turn has started.
+    if (snapshot.clock && !snapshot.clock.turnStartedAtUtc) return false
     if (snapshot.turn === 'White') return snapshot.whitePlayerId === me?.userId
     return snapshot.blackPlayerId === me?.userId
   }, [snapshot, me, isLoggedIn])
@@ -160,7 +212,7 @@ export default function ChessBoardPanel({ snapshot, isLoggedIn, onMove }: Props)
       const fenAfter = chessRef.current.fen()
       const uci = `${result.from}${result.to}${result.promotion ?? ''}`
       setSelectedSquare(null)
-      onMove(result.san, uci, fenAfter)
+      onMove(result.san, uci, fenAfter, chessRef.current.isStalemate() ? 'stalemate' : null)
       return true
     } catch {
       triggerShake()
@@ -210,13 +262,16 @@ export default function ChessBoardPanel({ snapshot, isLoggedIn, onMove }: Props)
   }
 
   return (
-    <div className="flex flex-col items-center gap-3 w-full">
+    <div className="flex flex-col items-center gap-1.5 lg:gap-3 w-full">
       {/* Player labels — opponent on top, you on bottom (matches board orientation). */}
-      <div className="w-full max-w-[560px] flex items-center justify-between text-xs">
-        <span className="text-[var(--color-fg-dim)]">
-          {myColor === 'white' ? snapshot.blackPlayerName ?? 'Waiting…' : snapshot.whitePlayerName ?? 'Waiting…'}
-          <span className="ml-1 text-[var(--color-fg-mute)]">
-            ({myColor === 'white' ? 'Black' : 'White'})
+      <div className="w-full max-w-[min(560px,calc(100dvh_-_340px))] lg:max-w-[560px] flex items-center justify-between text-xs">
+        <span className="text-[var(--color-fg-dim)] inline-flex items-center gap-2">
+          <ClockFace snapshot={snapshot} color={myColor === 'white' ? 'Black' : 'White'} />
+          <span>
+            {myColor === 'white' ? snapshot.blackPlayerName ?? 'Waiting…' : snapshot.whitePlayerName ?? 'Waiting…'}
+            <span className="ml-1 text-[var(--color-fg-mute)]">
+              ({myColor === 'white' ? 'Black' : 'White'})
+            </span>
           </span>
         </span>
         <span className="inline-flex items-center gap-2">
@@ -247,7 +302,7 @@ export default function ChessBoardPanel({ snapshot, isLoggedIn, onMove }: Props)
         .cv-board-shake { animation: cv-board-shake 0.35s ease; }
       `}</style>
 
-      <div className={`w-full max-w-[560px] ${shaking ? 'cv-board-shake' : ''}`}>
+      <div className={`w-full max-w-[min(560px,calc(100dvh_-_340px))] lg:max-w-[560px] ${shaking ? 'cv-board-shake' : ''}`}>
         <Chessboard
           position={snapshot.fen}
           onPieceDrop={handlePieceDrop}
@@ -260,11 +315,14 @@ export default function ChessBoardPanel({ snapshot, isLoggedIn, onMove }: Props)
         />
       </div>
 
-      <div className="w-full max-w-[560px] flex items-center justify-between text-xs">
-        <span className="text-[var(--color-fg-dim)]">
-          {myColor === 'white' ? snapshot.whitePlayerName ?? 'Waiting…' : snapshot.blackPlayerName ?? 'Waiting…'}
-          <span className="ml-1 text-[var(--color-fg-mute)]">
-            ({myColor === 'white' ? 'White' : 'Black'}{me ? ' · you' : ''})
+      <div className="w-full max-w-[min(560px,calc(100dvh_-_340px))] lg:max-w-[560px] flex items-center justify-between text-xs">
+        <span className="text-[var(--color-fg-dim)] inline-flex items-center gap-2">
+          <ClockFace snapshot={snapshot} color={myColor === 'white' ? 'White' : 'Black'} />
+          <span>
+            {myColor === 'white' ? snapshot.whitePlayerName ?? 'Waiting…' : snapshot.blackPlayerName ?? 'Waiting…'}
+            <span className="ml-1 text-[var(--color-fg-mute)]">
+              ({myColor === 'white' ? 'White' : 'Black'}{me ? ' · you' : ''})
+            </span>
           </span>
         </span>
         {isMyTurn && (
@@ -278,7 +336,7 @@ export default function ChessBoardPanel({ snapshot, isLoggedIn, onMove }: Props)
         // Guest spectator CTA — converts a watching guest into a
         // signed-in user. Keeps it inline (not a modal) so it doesn't
         // interrupt their watching.
-        <div className="w-full max-w-[560px] rounded-md bg-[var(--color-accent-soft)] border border-[var(--color-accent-fg)] px-3 py-2 flex items-center gap-2">
+        <div className="w-full max-w-[min(560px,calc(100dvh_-_340px))] lg:max-w-[560px] rounded-md bg-[var(--color-accent-soft)] border border-[var(--color-accent-fg)] px-3 py-2 flex items-center gap-2">
           <Crown size={12} className="text-[var(--color-accent-fg)] shrink-0" />
           <span className="text-[11px] flex-1">
             You're watching as a guest. <strong>Sign up</strong> to play, request a seat, or invite friends.
@@ -292,11 +350,14 @@ export default function ChessBoardPanel({ snapshot, isLoggedIn, onMove }: Props)
         </div>
       )}
       {snapshot.result !== 'InProgress' && (
-        <p className="text-xs font-medium text-[var(--color-accent-fg)]">
+        <p className="text-xs font-medium text-[var(--color-accent-fg)]" data-testid="chess-result">
           {snapshot.result === 'WhiteWins' && '🏆 White wins'}
           {snapshot.result === 'BlackWins' && '🏆 Black wins'}
           {snapshot.result === 'Draw' && '🤝 Draw'}
           {snapshot.result === 'Aborted' && 'Game aborted'}
+          {snapshot.resultDetail && snapshot.result !== 'Aborted' && (
+            <span className="text-[var(--color-fg-dim)] font-normal"> · {snapshot.resultDetail}</span>
+          )}
         </p>
       )}
     </div>

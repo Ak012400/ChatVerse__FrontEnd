@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useCallback, useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   Mic, BookOpen, Send, Plus, X, Gift, Users, Play, Square, Trash2, BadgeCheck,
 } from 'lucide-react'
@@ -106,7 +106,18 @@ export default function MehfilPage() {
   const [filter, setFilter] = useState<'live' | 'upcoming' | 'all'>('all')
   const [templateFilter, setTemplateFilter] = useState<MehfilTemplate | null>(null)
   const [loading, setLoading] = useState(false)
-  const [openRoomId, setOpenRoomId] = useState<string | null>(null)
+  // The open room lives in the URL (?room=…): a refresh keeps you in the
+  // room instead of dropping you back in the lobby, the browser/phone Back
+  // button closes it, and a room link can be shared.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const openRoomId = searchParams.get('room')
+  const setOpenRoomId = useCallback((id: string | null) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev)
+      if (id) next.set('room', id); else next.delete('room')
+      return next
+    }, { replace: !id })
+  }, [setSearchParams])
   const [createOpen, setCreateOpen] = useState(false)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
@@ -174,19 +185,22 @@ export default function MehfilPage() {
           }
         }
 
-        // Stage rooms (debate, roast, voice room…) have no "Join" button —
-        // opening one IS joining. Count the listener in the Mehfil
-        // audience, otherwise every live room showed "0 in room" in the
-        // header and in Discover. (Closing the room leaves again.)
-        if (
-          !r.iAmHost &&
-          r.room.status === 'live' &&
-          AUTO_START.includes(r.room.templateKind)
-        ) {
+        // Opening a live room IS joining it — for every kind of room. Count
+        // the listener in the audience, otherwise rooms showed "0 in room"
+        // in the header and in Discover. (Story circle, trivia… used to
+        // need a separate "Join" press, and until then you could type but
+        // never saw anyone else's messages.) Closing the room leaves again.
+        if (!r.iAmHost && r.room.status === 'live') {
           try {
             const joined = await joinRoom(r.room.id)
             if (!cancelled && joined) {
-              setOpenRoom({ ...r.room, ...joined }, false, r.messages, r.attendees, r.tips)
+              if (AUTO_START.includes(r.room.templateKind)) {
+                setOpenRoom({ ...r.room, ...joined }, false, r.messages, r.attendees, r.tips)
+              } else {
+                // Reload so the attendee list includes me (it drives Leave/Join).
+                const fresh = await getRoom(r.room.id)
+                if (!cancelled) setOpenRoom(fresh.room, fresh.iAmHost, fresh.messages, fresh.attendees, fresh.tips)
+              }
             }
           } catch (err: any) {
             if (!cancelled && /cap/i.test(String(err?.message ?? ''))) {
@@ -199,6 +213,7 @@ export default function MehfilPage() {
           showToast({
             type: 'error', title: 'Couldn\'t load room', message: 'Try again.', duration: 3500,
           })
+          setOpenRoomId(null)   // e.g. an old or wrong room link
         }
       }
     })()
@@ -868,6 +883,8 @@ function RoomDetailView({
   const isLive = room.status === 'live'
   const palette = TEMPLATE_PALETTE[room.templateKind] ?? TEMPLATE_PALETTE.custom
   const myUserId = useAuthStore((s) => s.user?.userId)
+  const myUsername = useAuthStore((s) => s.user?.username)
+  const iAmInside = !!myUsername && attendees.some((a) => a.username === myUsername)
 
   // Auto-scroll the chat to the latest message when the count grows.
   const [chatRef, setChatRef] = useState<HTMLDivElement | null>(null)
@@ -944,15 +961,18 @@ function RoomDetailView({
         <div className="mt-3"><HostBar room={room} onStart={onStart} onEnd={onEnd} /></div>
       )}
 
-      {/* Audience join/leave */}
-      {isLive && room.hostUsername !== '' && (
+      {/* Audience join/leave — opening the room joins you, so normally
+          only "Leave" shows; "Join" is there if joining didn't happen (the
+          room was full). The host runs the room from the bar above. */}
+      {isLive && !iAmHost && (
         <div className="flex items-center justify-between gap-3 pt-3 mt-3 border-t border-[var(--color-line)]">
           <span className="text-xs text-[var(--color-fg-dim)] inline-flex items-center gap-1.5">
-            <Users size={12} /> in the room
+            <Users size={12} /> {iAmInside ? 'You’re in the room' : 'Looking around'}
           </span>
           <div className="flex gap-2">
-            <Button size="sm" variant="secondary" onClick={onLeave}>Leave</Button>
-            <Button size="sm" variant="primary" onClick={onJoin}>Join</Button>
+            {iAmInside
+              ? <Button size="sm" variant="secondary" onClick={onLeave}>Leave</Button>
+              : <Button size="sm" variant="primary" onClick={onJoin}>Join</Button>}
           </div>
         </div>
       )}
