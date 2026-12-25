@@ -65,16 +65,22 @@ export function useMehfilHub() {
     })
     hub.onclose(()        => setConnState(signalR.HubConnectionState.Disconnected))
 
-    hub.on('RoomMessage', (m: RoomMessageEvent) => {
-      if (!m?.id) return
-      useMehfilStore.getState().appendMessage(m)
+    // Events are applied only to the room that's open — the store holds one
+    // room, and a tab can still be in another room's group for a moment
+    // while switching rooms.
+    const isOpen = (roomId?: string) => !roomId || useMehfilStore.getState().openRoom?.id === roomId
+    hub.on('RoomMessage', (m: RoomMessageEvent & { senderUserId?: string; roomId?: string }) => {
+      if (!m?.id || !isOpen(m.roomId)) return
+      // The pushed copy is viewer-neutral — work out "mine" here.
+      const me = useAuthStore.getState().user?.userId
+      useMehfilStore.getState().appendMessage({ ...m, mine: !!me && m.senderUserId === me })
     })
     hub.on('RoomAudience', (p: RoomAudienceEvent) => {
-      if (!p?.roomId) return
+      if (!p?.roomId || !isOpen(p.roomId)) return
       useMehfilStore.getState().applyAudienceChange(p.currentAudienceCount)
     })
     hub.on('RoomTip', (p: RoomTipEvent) => {
-      if (!p?.roomId) return
+      if (!p?.roomId || !isOpen(p.roomId)) return
       useMehfilStore.getState().applyTip({
         senderUsername: p.senderUsername,
         giftType:       p.giftType,
@@ -89,13 +95,15 @@ export function useMehfilHub() {
       })
     })
     hub.on('RoomStarted', (room: MehfilRoomCard) => {
-      if (!room?.id) return
+      if (!room?.id || !isOpen(room.id)) return
       useMehfilStore.getState().applyStatusChange('live')
+      if (useMehfilStore.getState().openRoomIAmHost) return   // the host just pressed Start
       showToast({ type: 'success', title: `🎙  ${room.title} is live`, message: 'Tap to join.', duration: 6000 })
     })
     hub.on('RoomEnded', (room: MehfilRoomCard) => {
-      if (!room?.id) return
+      if (!room?.id || !isOpen(room.id)) return
       useMehfilStore.getState().applyStatusChange('ended')
+      if (useMehfilStore.getState().openRoomIAmHost) return   // the host just pressed End
       showToast({ type: 'info', title: `🎬  ${room.title} wrapped`, message: 'See you next time.', duration: 5000 })
     })
 
@@ -224,9 +232,14 @@ export function useMehfilHub() {
      *  audience and kept receiving the room's events with no way to see
      *  they were still "in" it. */
     leaveRoomIfJoined: async (roomId: string): Promise<void> => {
-      if (!joinedRoomIds.has(roomId)) return
-      joinedRoomIds.delete(roomId)
       const conn = sharedConnectionRef.current
+      if (!joinedRoomIds.has(roomId)) {
+        // Only looked at it — stop its live events (opening a room
+        // subscribes the tab to them).
+        if (conn?.state === 'Connected') await conn.invoke('UnwatchRoom', roomId).catch(() => {})
+        return
+      }
+      joinedRoomIds.delete(roomId)
       if (!conn || conn.state !== 'Connected') return   // disconnect already auto-leaves
       await conn.invoke('LeaveRoom', roomId).catch(() => {})
     },

@@ -153,7 +153,10 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   // Desktop ignores this — it has plenty of horizontal room.
   const mobileDrillDown =
     /^\/chat\/.+/.test(pathname) ||
-    /^\/video\/.+/.test(pathname)
+    /^\/video\/.+/.test(pathname) ||
+    // Inside a game (chess / ludo / quiz) the board needs the whole phone
+    // screen — the Rooms panel used to squeeze it to a thumbnail.
+    /^\/(play|ludo|games)\/.+/.test(pathname)
   const secondaryMobileClass = mobileDrillDown ? 'hidden sm:flex' : 'flex'
 
   // ── Active call shell. When a call is in progress (set from any call

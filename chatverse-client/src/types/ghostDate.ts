@@ -34,6 +34,8 @@ export interface ActiveGhostDate {
   expiresAt:          string
   decisionDeadline:   string
   theirDisplay:       string        // "Voyager" until mutual_reveal
+  /** Only after a mutual reveal — lets the page offer Connect. */
+  theirUserId?:       string | null
   myDecision:         boolean | null
   theirDecided:       boolean
   outcome:            GhostDateOutcome | null
@@ -93,5 +95,6 @@ export interface GhostDateOutcomeEvent {
   outcome:             GhostDateOutcome
   outcomeAt:           string
   theirDisplay:        string | null
+  theirUserId?:        string | null
   nextEligibleMatchAt: string | null
 }

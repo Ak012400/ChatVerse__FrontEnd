@@ -416,7 +416,7 @@ export const useGameStore = create<GameStoreState>((set) => ({
 
   // ─── CHESS ─────────────────────────────────────────────────────
   applyChessSnapshot: (snap) => set((s) => ({
-    chess: snap,
+    chess: { ...snap, clock: snap.clock ? { ...snap.clock, receivedAtMs: Date.now() } : snap.clock },
     // Clear join-pending if we just got a board — server admitted us.
     joinRequestPending: false,
     // CRITICAL: Snapshot-time room.status can lag behind the chess
@@ -450,7 +450,9 @@ export const useGameStore = create<GameStoreState>((set) => ({
       lastChessMove: push,
       chess: s.chess
         ? { ...s.chess, fen: push.move.fenAfter, turn: push.turnAfter, result: push.result,
-            moveHistory: [...s.chess.moveHistory, push.move] }
+            moveHistory: [...s.chess.moveHistory, push.move],
+            clock: push.clock ? { ...push.clock, receivedAtMs: Date.now() } : s.chess.clock,
+            resultDetail: push.resultDetail ?? s.chess.resultDetail }
         : null,
       // Sync room.status on every move — first move flips Lobby→Playing,
       // checkmate/resignation flips Playing→Ended. Keeps the Start button

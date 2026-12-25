@@ -218,8 +218,9 @@ export default function LudoRoomPage() {
   return (
     <div className="h-full min-h-0 flex flex-col bg-[var(--color-bg)] text-[var(--color-fg)]">
       {/* ─── Header ─── */}
-      <header className="shrink-0 px-5 py-3 border-b border-[var(--color-line)] flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Phones: one line — name, status, colour; icon-only buttons. */}
+      <header className="shrink-0 px-3 sm:px-5 py-2 sm:py-3 border-b border-[var(--color-line)] flex items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <Dices size={16} className="text-[var(--color-accent-fg)] shrink-0" />
           <h1 className="text-sm font-medium truncate">{room.name}</h1>
           {status === 'Lobby' && <Badge tone="accent" size="sm">Lobby</Badge>}
@@ -227,12 +228,12 @@ export default function LudoRoomPage() {
           {status === 'Ended' && <Badge tone="neutral" size="sm">Ended</Badge>}
           {myColor
             ? <Badge tone="success" size="sm">{myColor}</Badge>
-            : <Badge tone="neutral" size="sm"><Eye size={9} /> Spectator</Badge>}
-          {hubState === 'connected' && <Badge tone="success" size="sm" dot>Online</Badge>}
+            : <span className="hidden sm:inline-flex"><Badge tone="neutral" size="sm"><Eye size={9} /> Spectator</Badge></span>}
+          {hubState === 'connected' && <span className="hidden sm:inline-flex"><Badge tone="success" size="sm" dot>Online</Badge></span>}
           {hubState !== 'connected' && <Badge tone="warning" size="sm" dot>Connecting…</Badge>}
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <CopySlug slug={room.slug} />
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <span className="hidden sm:inline-flex"><CopySlug slug={room.slug} /></span>
           {isHost && (
             <button
               onClick={() => {
@@ -240,16 +241,19 @@ export default function LudoRoomPage() {
                   endRoom(slug).catch(() => {})
                 }
               }}
-              className="h-8 px-3 rounded-md text-xs bg-[var(--color-surface-2)] hover:bg-[var(--color-danger-soft)] hover:text-[var(--color-danger-fg)] text-[var(--color-fg-dim)] inline-flex items-center gap-1.5 transition-colors"
+              aria-label="End room"
+              title="Close the room for everyone"
+              className="h-8 px-2.5 sm:px-3 rounded-md text-xs bg-[var(--color-surface-2)] hover:bg-[var(--color-danger-soft)] hover:text-[var(--color-danger-fg)] text-[var(--color-fg-dim)] inline-flex items-center gap-1.5 transition-colors"
             >
-              <X size={12} /> End room
+              <X size={12} /> <span className="hidden sm:inline">End room</span>
             </button>
           )}
           <button
             onClick={handleLeave}
-            className="h-8 px-3 rounded-md text-xs bg-[var(--color-danger)] hover:bg-[var(--color-danger-hover)] text-white inline-flex items-center gap-1.5 transition-colors"
+            aria-label="Leave"
+            className="h-8 px-2.5 sm:px-3 rounded-md text-xs bg-[var(--color-danger)] hover:bg-[var(--color-danger-hover)] text-white inline-flex items-center gap-1.5 transition-colors"
           >
-            <PhoneOff size={12} /> Leave
+            <PhoneOff size={12} /> <span className="hidden sm:inline">Leave</span>
           </button>
         </div>
       </header>

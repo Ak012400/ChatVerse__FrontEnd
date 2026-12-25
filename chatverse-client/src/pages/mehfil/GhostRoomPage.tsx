@@ -572,7 +572,8 @@ function NominationForm({
   const [interestedIn, setInterestedIn] = useState<GhostInterest>('any')
   const [bio, setBio] = useState('')
 
-  const can = name.trim().length > 0 && Number(age) >= 13 && Number(age) <= 120
+  // A dating pair-up — adults only.
+  const can = name.trim().length > 0 && Number(age) >= 18 && Number(age) <= 120
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-sm">
@@ -601,7 +602,7 @@ function NominationForm({
               <label className="block text-[11px] uppercase tracking-wider font-medium text-[var(--color-fg-faint)] mb-1">Age</label>
               <input
                 type="number"
-                min={13}
+                min={18}
                 max={120}
                 value={age}
                 onChange={(e) => setAge(e.target.value)}

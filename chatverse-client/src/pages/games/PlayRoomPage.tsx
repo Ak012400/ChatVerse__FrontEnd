@@ -3,10 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft, Copy, Check, Flag, Play, UserPlus,
   UserCheck, UserX, Crown, Loader2, Hand, UserPlus2, DoorOpen,
-  Clock, X, ChevronDown, MessageCircle,
+  Clock, X, ChevronDown,
 } from 'lucide-react'
 import InvitePlayerModal from '../../components/games/InvitePlayerModal'
-import { MobileBottomSheet } from '../../components/ui/MobileBottomSheet'
 import { useResizableWidth } from '../../hooks/useResizableWidth'
 import { gamesApi } from '../../api'
 import { useGameHub } from '../../hooks/useGameHub'
@@ -63,7 +62,7 @@ export default function PlayRoomPage() {
 
   const {
     hubState, joinRoom, leaveRoom, sendChat,
-    submitChessMove, resignChess, fetchChessState,
+    submitChessMove, setChessTimeControl, resignChess, fetchChessState,
     fetchPendingRequests, approveJoinRequest, declineJoinRequest,
     startQuiz, // same hub method, name kept generic to avoid re-coding
     requestPlayerSeat, inviteToGameRoom, endRoom,
@@ -86,9 +85,9 @@ export default function PlayRoomPage() {
   }, [slug, navigate])
 
   const [showInviteModal, setShowInviteModal] = useState(false)
-  // Mobile commentary drawer — chat rail is hidden on phones to keep
-  // the board area uncluttered; this toggle opens it as a bottom sheet.
-  const [showMobileChat, setShowMobileChat] = useState(false)
+  // Phones: no page scrolling. The board + clocks fill the top, and the
+  // rest (setup / moves / players / chat) is ONE tabbed panel below it.
+  const [mobileTab, setMobileTab] = useState<MobileTab>('setup')
   // Drag-to-resize for the desktop side rail (board vs chat/seats).
   // Persists per browser. Phone layouts ignore this.
   const sideResize = useResizableWidth({
@@ -256,6 +255,17 @@ export default function PlayRoomPage() {
     catch { /* swallow — error toast comes via Ack event */ }
   }
 
+  // Pick the useful tab when the game moves on: Setup in the lobby,
+  // Moves once it's being played.
+  const roomStatus = room?.status
+  useEffect(() => {
+    if (roomStatus === 'Lobby') setMobileTab('setup')
+    else if (roomStatus) setMobileTab((t) => (t === 'setup' ? 'moves' : t))
+  }, [roomStatus])
+
+  /** Phone: only the open tab's panels show. Desktop: every panel, as before. */
+  const tabPanel = (t: MobileTab) => `${mobileTab === t ? 'contents' : 'hidden'} lg:contents`
+
   const handleApprove = (rid: string) => approveJoinRequest(slug, rid).catch(() => {})
   const handleDecline = (rid: string) => declineJoinRequest(slug, rid).catch(() => {})
 
@@ -293,20 +303,21 @@ export default function PlayRoomPage() {
   return (
     <div className="h-full flex flex-col bg-[var(--color-bg)] text-[var(--color-fg)]">
       {/* Header */}
-      <header className="shrink-0 px-5 py-3 border-b border-[var(--color-line)] flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+      {/* Phones get a one-line header: name + status, icon-only buttons. */}
+      <header className="shrink-0 px-3 sm:px-5 py-2 sm:py-3 border-b border-[var(--color-line)] flex items-center justify-between gap-2 sm:gap-3">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <Crown size={16} className="text-[var(--color-accent-fg)] shrink-0" />
           <h1 className="text-sm font-medium truncate">{room.name}</h1>
           <Badge tone={room.status === 'Playing' ? 'warning' : 'accent'} size="sm" dot>
             {room.status}
           </Badge>
-          {room.isPublic === false && <Badge tone="warning" size="sm">Private</Badge>}
-          {viewerRole === 'Spectator' && <Badge tone="neutral" size="sm">Spectator</Badge>}
-          {hubState === 'connected'  && <Badge tone="success" size="sm" dot>Online</Badge>}
+          {room.isPublic === false && <span className="hidden sm:inline-flex"><Badge tone="warning" size="sm">Private</Badge></span>}
+          {viewerRole === 'Spectator' && <span className="hidden sm:inline-flex"><Badge tone="neutral" size="sm">Spectator</Badge></span>}
+          {hubState === 'connected'  && <span className="hidden sm:inline-flex"><Badge tone="success" size="sm" dot>Online</Badge></span>}
           {hubState === 'connecting' && <Badge tone="warning" size="sm" dot>Connecting…</Badge>}
           {hubState === 'failed'     && <Badge tone="danger"  size="sm" dot>Offline</Badge>}
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             onClick={copyLink}
             className="text-[10px] font-mono text-[var(--color-fg-mute)] hover:text-[var(--color-fg-dim)] px-2 py-1 rounded-md hover:bg-[var(--color-surface-2)] flex items-center gap-1 transition-colors"
@@ -325,15 +336,15 @@ export default function PlayRoomPage() {
           {isLoggedIn && viewerRole === 'Spectator' && !isHost && !seatPending && (
             <button
               onClick={() => requestPlayerSeat(slug).catch(() => {})}
-              className="h-8 px-3 rounded-md text-xs bg-[var(--color-accent-soft)] hover:opacity-90 text-[var(--color-accent-fg)] inline-flex items-center gap-1.5 transition-colors"
-              title="Ask host to give you a player seat"
+              className="h-8 px-2.5 sm:px-3 rounded-md text-xs bg-[var(--color-accent-soft)] hover:opacity-90 text-[var(--color-accent-fg)] inline-flex items-center gap-1.5 transition-colors"
+              title="Ask host to give you a player seat" aria-label="Request to play"
             >
-              <Hand size={12} /> Request to play
+              <Hand size={12} /> <span className="hidden sm:inline">Request to play</span>
             </button>
           )}
           {isLoggedIn && viewerRole === 'Spectator' && !isHost && seatPending && (
-            <span className="h-8 px-3 rounded-md text-xs bg-[var(--color-warning-soft)] text-[var(--color-warning-fg)] inline-flex items-center gap-1.5 cursor-default" title="Waiting for host approval">
-              <Loader2 size={11} className="animate-spin" /> Request pending
+            <span className="h-8 px-2.5 sm:px-3 rounded-md text-xs bg-[var(--color-warning-soft)] text-[var(--color-warning-fg)] inline-flex items-center gap-1.5 cursor-default" title="Waiting for host approval">
+              <Loader2 size={11} className="animate-spin" /> <span className="hidden sm:inline">Request pending</span>
             </span>
           )}
           {/* Host can invite specific users by username. The
@@ -342,10 +353,10 @@ export default function PlayRoomPage() {
           {isHost && (
             <button
               onClick={() => setShowInviteModal(true)}
-              className="h-8 px-3 rounded-md text-xs bg-[var(--color-surface-2)] hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent-fg)] text-[var(--color-fg-dim)] inline-flex items-center gap-1.5 transition-colors"
+              className="h-8 px-2.5 sm:px-3 rounded-md text-xs bg-[var(--color-surface-2)] hover:bg-[var(--color-accent-soft)] hover:text-[var(--color-accent-fg)] text-[var(--color-fg-dim)] inline-flex items-center gap-1.5 transition-colors"
               title="Invite a friend"
             >
-              <UserPlus2 size={12} /> Invite
+              <UserPlus2 size={12} /> <span className="hidden sm:inline">Invite</span>
             </button>
           )}
           {/* Host's explicit "end room" — broadcasts RoomClosed so
@@ -359,26 +370,28 @@ export default function PlayRoomPage() {
                 try { await endRoom(slug) }
                 catch { /* hub error event will toast */ }
               }}
-              className="h-8 px-3 rounded-md text-xs bg-[var(--color-surface-2)] hover:bg-[var(--color-danger-soft)] hover:text-[var(--color-danger-fg)] text-[var(--color-fg-dim)] inline-flex items-center gap-1.5 transition-colors"
-              title="Close the room for everyone"
+              className="h-8 px-2.5 sm:px-3 rounded-md text-xs bg-[var(--color-surface-2)] hover:bg-[var(--color-danger-soft)] hover:text-[var(--color-danger-fg)] text-[var(--color-fg-dim)] inline-flex items-center gap-1.5 transition-colors"
+              title="Close the room for everyone" aria-label="End room"
             >
-              <DoorOpen size={12} /> End room
+              <DoorOpen size={12} /> <span className="hidden sm:inline">End room</span>
             </button>
           )}
-          {isLoggedIn && viewerRole === 'Player' && chess?.result === 'InProgress' && (
+          {isLoggedIn && viewerRole === 'Player' && room.status === 'Playing' && chess?.result === 'InProgress' && (
             <button
               onClick={handleResign}
-              className="h-8 px-3 rounded-md text-xs bg-[var(--color-surface-2)] hover:bg-[var(--color-danger-soft)] hover:text-[var(--color-danger-fg)] text-[var(--color-fg-dim)] inline-flex items-center gap-1.5 transition-colors"
+              className="h-8 px-2.5 sm:px-3 rounded-md text-xs bg-[var(--color-surface-2)] hover:bg-[var(--color-danger-soft)] hover:text-[var(--color-danger-fg)] text-[var(--color-fg-dim)] inline-flex items-center gap-1.5 transition-colors"
               title="Resign"
+              aria-label="Resign"
             >
-              <Flag size={12} /> Resign
+              <Flag size={12} /> <span className="hidden sm:inline">Resign</span>
             </button>
           )}
           <button
             onClick={async () => { await leaveRoom(slug); navigate('/chat') }}
-            className="h-8 px-3 rounded-md text-xs bg-[var(--color-danger)] hover:bg-[var(--color-danger-hover)] text-white inline-flex items-center gap-1.5 transition-colors"
+            aria-label="Leave"
+            className="h-8 px-2.5 sm:px-3 rounded-md text-xs bg-[var(--color-danger)] hover:bg-[var(--color-danger-hover)] text-white inline-flex items-center gap-1.5 transition-colors"
           >
-            <ArrowLeft size={12} /> Leave
+            <ArrowLeft size={12} /> <span className="hidden sm:inline">Leave</span>
           </button>
         </div>
       </header>
@@ -398,14 +411,18 @@ export default function PlayRoomPage() {
       {/* Body — board left, side rail right. Mobile collapses to single
           column with the chat hidden behind a floating button. On
           desktop the rail width is draggable via a handle on its left. */}
-      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 sm:gap-0 p-3 sm:p-4 sm:pr-0 overflow-hidden">
+      {/* Phones: nothing scrolls. The board is sized to the screen height
+          (see ChessBoardPanel) and sits on top with both clocks; below it,
+          one tab panel (Setup / Moves / Players / Chat) takes what's left.
+          Desktop keeps board-left, rail-right. */}
+      <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-2 lg:gap-0 p-2 sm:p-3 lg:p-4 lg:pr-0 overflow-hidden">
         {/* BOARD */}
-        <section className="flex-1 min-w-0 overflow-y-auto flex items-start justify-center pt-2 sm:pr-4">
+        <section className="shrink-0 lg:shrink lg:flex-1 min-w-0 lg:overflow-y-auto flex items-start justify-center lg:pt-2 lg:pr-4">
           {chess ? (
             <ChessBoardPanel
               snapshot={chess}
               isLoggedIn={isLoggedIn}
-              onMove={(san, uci, fenAfter) => submitChessMove(slug, san, uci, fenAfter)}
+              onMove={(san, uci, fenAfter, outcome) => submitChessMove(slug, san, uci, fenAfter, outcome)}
             />
           ) : (
             <div className="h-full flex items-center justify-center text-[var(--color-fg-mute)]">
@@ -444,7 +461,7 @@ export default function PlayRoomPage() {
             floating Chat FAB + bottom sheet to free up vertical space.
             Desktop width comes from the drag handle above. */}
         <aside
-          className="flex flex-col gap-3 overflow-hidden h-full max-h-[55vh] lg:max-h-none lg:pl-4 shrink-0 w-full lg:w-auto"
+          className="flex-1 min-h-0 lg:flex-none flex flex-col gap-2 lg:gap-3 overflow-hidden lg:h-full lg:pl-4 w-full lg:w-auto rounded-lg lg:rounded-none border border-[var(--color-line)] lg:border-0 bg-[var(--color-surface-1)] lg:bg-transparent"
           style={{
             // Inline width applies on lg+; mobile already gets w-full
             // via the Tailwind class. We can't conditionally apply the
@@ -460,15 +477,39 @@ export default function PlayRoomPage() {
               [data-chess-rail] { width: ${sideResize.width}px; }
             }
           `}</style>
-          <div data-chess-rail className="flex flex-col gap-3 overflow-hidden h-full">
-          {/* Live feed — desktop only; mobile uses the FAB drawer below. */}
-          <div className="flex-1 min-h-0 overflow-hidden hidden lg:block">
+          {/* Phone tab bar — one panel at a time, no page scroll. */}
+          <div role="tablist" aria-label="Game panels" className="lg:hidden shrink-0 grid grid-flow-col auto-cols-fr border-b border-[var(--color-line)]">
+            {([
+              ...(room.status === 'Lobby' ? [['setup', 'Setup']] : []),
+              ['moves', 'Moves'],
+              ['players', 'Players'],
+              ['chat', chat.length > 0 ? `Chat · ${chat.length}` : 'Chat'],
+            ] as [MobileTab, string][]).map(([key, label]) => (
+              <button
+                key={key}
+                role="tab"
+                aria-selected={mobileTab === key}
+                onClick={() => setMobileTab(key)}
+                className={`h-9 text-[11px] font-medium uppercase tracking-wide transition-colors border-b-2 ${
+                  mobileTab === key
+                    ? 'border-[var(--color-accent)] text-[var(--color-fg)]'
+                    : 'border-transparent text-[var(--color-fg-mute)]'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div data-chess-rail className="flex-1 min-h-0 flex flex-col gap-2 lg:gap-3 p-2 lg:p-0 overflow-y-auto lg:overflow-hidden lg:h-full">
+          {/* Live feed — desktop rail top; phones: the Chat tab. */}
+          <div className={`${mobileTab === 'chat' ? 'flex' : 'hidden'} lg:flex flex-col flex-1 min-h-0 overflow-hidden`}>
             <CommentaryChat
               messages={chat}
               onSend={(t) => sendChat(slug, t)}
             />
           </div>
 
+          <div className={tabPanel('setup')}>
           {/* SEATS — director-mode panel. Shows White / Black seats
               with their current occupant. For host in Lobby: empty seats
               get a "Sit here / Assign…" picker, filled seats get an X
@@ -489,7 +530,14 @@ export default function PlayRoomPage() {
               onUnassign={(color) => unassignChessSeat(slug, color).catch(() => {})}
             />
           )}
+          </div>
 
+          <div className={tabPanel('moves')}>
+          {chess && chess.moveHistory.length === 0 && (
+            <p className="lg:hidden text-center text-[11px] text-[var(--color-fg-mute)] italic py-4">
+              No moves yet.
+            </p>
+          )}
           {/* Move history (compact) */}
           {chess && chess.moveHistory.length > 0 && (
             <div className="shrink-0 rounded-md bg-[var(--color-surface-1)] border border-[var(--color-line)] overflow-hidden">
@@ -506,7 +554,9 @@ export default function PlayRoomPage() {
               </div>
             </div>
           )}
+          </div>
 
+          <div className={tabPanel('players')}>
           {/* Requests panel — host sees this always so they can find it
               even when the room is quiet. The empty state guides them. */}
           {isHost && (
@@ -572,10 +622,50 @@ export default function PlayRoomPage() {
               ))}
             </ul>
           </div>
+          </div>
+
+          <div className={tabPanel('setup')}>
+          {/* Clock — host picks the time control in the lobby; everyone
+              sees what it is. Standard online presets (minutes + seconds
+              added after each move). */}
+          {chess && room.status === 'Lobby' && chess.clock && (
+            <div className="shrink-0 rounded-md bg-[var(--color-surface-1)] border border-[var(--color-line)] px-3 py-2">
+              <div className="text-[10px] uppercase tracking-wide text-[var(--color-fg-mute)] mb-1.5 inline-flex items-center gap-1">
+                <Clock size={10} /> Clock · {chess.clock.baseMinutes}+{chess.clock.incrementSeconds}
+              </div>
+              {isHost ? (
+                <div className="flex gap-1.5 flex-wrap" role="group" aria-label="Time control">
+                  {([[3, 2], [5, 3], [10, 5], [15, 10]] as const).map(([m, inc]) => {
+                    const on = chess.clock!.baseMinutes === m && chess.clock!.incrementSeconds === inc
+                    return (
+                      <button
+                        key={`${m}+${inc}`}
+                        onClick={() => setChessTimeControl(slug, m, inc).catch(() => {})}
+                        aria-pressed={on}
+                        className={`h-7 px-2.5 rounded-md text-[11px] font-mono border transition-colors ${
+                          on
+                            ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-white'
+                            : 'bg-[var(--color-surface-2)] border-[var(--color-line)] text-[var(--color-fg-dim)] hover:border-[var(--color-line-strong)]'
+                        }`}
+                      >
+                        {m}+{inc}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : (
+                <p className="text-[11px] text-[var(--color-fg-dim)]">
+                  {chess.clock.baseMinutes} min each, +{chess.clock.incrementSeconds}s per move. Run out of time and you lose.
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Host start button — chess needs both seats filled.
               Hint message shown when blocked so host knows what's missing. */}
+          {/* Pinned to the bottom of the phone panel so Start is always in reach. */}
           {isHost && room.status === 'Lobby' && chess && (
+            <div className="sticky bottom-0 lg:static z-10 bg-[var(--color-surface-1)] lg:bg-transparent pt-1 lg:pt-0">{
             chess.whitePlayerId && chess.blackPlayerId ? (
               <Button
                 size="lg"
@@ -593,7 +683,9 @@ export default function PlayRoomPage() {
                 Assign both seats above to start the game.
               </div>
             )
+            }</div>
           )}
+          </div>
           </div>
           {/* end data-chess-rail wrapper */}
         </aside>
@@ -608,35 +700,11 @@ export default function PlayRoomPage() {
         }}
       />
 
-      {/* Mobile commentary FAB + drawer. The desktop right-rail chat
-          is `hidden lg:flex`, so phones need this alternate surface to
-          stay in the conversation while a long match is underway. */}
-      <button
-        type="button"
-        onClick={() => setShowMobileChat(true)}
-        className="lg:hidden fixed bottom-4 right-3 z-30
-                   flex items-center gap-1.5 h-10 px-3 rounded-full
-                   bg-[var(--color-accent)] text-white text-xs font-semibold shadow-lg
-                   active:scale-[0.96] transition-transform"
-        aria-label="Open commentary chat"
-      >
-        <MessageCircle size={14} />
-        Chat{chat.length > 0 ? ` · ${chat.length}` : ''}
-      </button>
-      <MobileBottomSheet
-        open={showMobileChat}
-        onClose={() => setShowMobileChat(false)}
-        title="Commentary"
-        heightVh={75}
-      >
-        <CommentaryChat
-          messages={chat}
-          onSend={(t) => sendChat(slug, t)}
-        />
-      </MobileBottomSheet>
     </div>
   )
 }
+
+type MobileTab = 'setup' | 'moves' | 'players' | 'chat'
 
 function FullPageStatus({
   icon, children,

@@ -68,6 +68,19 @@ export default function StoryChainPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, isConnected])
 
+  // Waiting in line: check in every 20s. If the person writing walked away,
+  // their turn runs out on the server but nothing announces it — this
+  // check hands the turn on (and shows you moving up the line).
+  const waitingInLine = !!current && current.myQueuePosition != null && !current.myTurn
+  useEffect(() => {
+    if (!isConnected || !waitingInLine) return
+    const t = setInterval(() => {
+      getCurrentChain().then(setCurrent).catch(() => {})
+    }, 20_000)
+    return () => clearInterval(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConnected, waitingInLine])
+
   const handleJoin = async () => {
     if (queueBusy) return
     setQueueBusy(true)
