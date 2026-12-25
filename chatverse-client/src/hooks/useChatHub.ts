@@ -17,6 +17,7 @@ import type {
 } from '../types/games'
 import type { PollDto } from '../types/polls'
 import { useNotificationStore } from '../stores/notificationStore'
+import { useConnectionsStore } from '../stores/connectionsStore'
 
 const HUB_URL = (import.meta.env.VITE_API_URL ?? 'https://localhost:7217/api').replace('/api', '') + '/hubs/chat'
 
@@ -210,6 +211,31 @@ export function useChatHub() {
         })
       } catch { /* optional */ }
     })
+    // ─── Connections ──────────────────────────────────────────
+    hub.on('ConnectionRequest', (r: { userId: string; username: string; source: string }) => {
+      if (!r?.userId) return
+      useConnectionsStore.getState().load()
+      try {
+        useNotificationStore.getState().add({
+          type: 'connection-request',
+          title: `${r.username} wants to connect`,
+          body: r.source === 'random' ? 'From your random call' : 'Accept to let each other call',
+          payload: { ...r },
+        })
+      } catch { /* optional */ }
+      showToast({ type: 'info', title: 'Connection request', message: `${r.username} wants to connect with you.`, duration: 5000 })
+    })
+    hub.on('ConnectionAccepted', (r: { userId: string; username: string }) => {
+      if (!r?.userId) return
+      useConnectionsStore.getState().load()
+      window.dispatchEvent(new CustomEvent('chatverse:connections-changed', { detail: r }))
+      showToast({ type: 'success', title: 'Connected', message: `You and ${r.username} are now connected — you can call each other.`, duration: 5000 })
+    })
+    hub.on('ConnectionChanged', (r: { userId: string }) => {
+      useConnectionsStore.getState().load()
+      window.dispatchEvent(new CustomEvent('chatverse:connections-changed', { detail: r }))
+    })
+
     // Requester side: the owner decided.
     hub.on('RoomJoinDecision', (d: { roomSlug: string; roomName: string; approved: boolean }) => {
       if (!d?.roomSlug) return

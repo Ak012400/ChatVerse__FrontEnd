@@ -88,6 +88,20 @@ export const ageApi = {
   },
 }
 
+/** Two-way connections — needed for direct calls (random / group
+ *  matching stays open to everyone). */
+export const connectionsApi = {
+  list: () => api.get('/connections'),
+  status: (userId: string) => api.get(`/connections/status/${userId}`),
+  request: (userId: string, source: 'direct' | 'random' = 'direct') =>
+    api.post(`/connections/${userId}/request`, { source }),
+  accept: (userId: string) => api.post(`/connections/${userId}/accept`),
+  decline: (userId: string) => api.post(`/connections/${userId}/decline`),
+  remove: (userId: string) => api.delete(`/connections/${userId}`),
+  getSettings: () => api.get('/connections/settings'),
+  setCallsFrom: (callsFrom: 'connections' | 'everyone') => api.put('/connections/settings', { callsFrom }),
+}
+
 export const usersApi = {
   search: (q: string, limit = 10) =>
     api.get('/users/search', { params: { q, limit } }),

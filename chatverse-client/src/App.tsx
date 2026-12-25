@@ -41,6 +41,7 @@ import DocumentUploadPage  from './pages/verify/DocumentUploadPage'
 import PricingPage         from './pages/billing/PricingPage'
 import AdminDashboardPage  from './pages/admin/AdminDashboardPage'
 import DmsPage             from './pages/dms/DmsPage'
+import ConnectionsPage     from './pages/connections/ConnectionsPage'
 import CreateRoomPage      from './pages/rooms/CreateRoomPage'
 import JoinRoomPage        from './pages/rooms/JoinRoomPage'
 import GamingHallPage      from './pages/games/GamingHallPage'
@@ -162,6 +163,7 @@ export default function App() {
           {/* DMs — registered only */}
           <Route path="/dms" element={<RegisteredRoute><DmsPage /></RegisteredRoute>} />
           <Route path="/dms/:otherUserId" element={<RegisteredRoute><DmsPage /></RegisteredRoute>} />
+          <Route path="/connections" element={<RegisteredRoute><ConnectionsPage /></RegisteredRoute>} />
 
           {/* Time Capsule — registered only. Guests aren't a stable
               recipient pool (24h auto-expire) so the feature would

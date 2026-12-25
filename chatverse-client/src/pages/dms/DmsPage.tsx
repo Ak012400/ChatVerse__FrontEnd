@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { Send, Search, MessageSquare, Plus, ArrowLeft } from 'lucide-react'
+import { Send, Search, MessageSquare, Plus, ArrowLeft, Users } from 'lucide-react'
+import { useConnectionsStore } from '../../stores/connectionsStore'
 
 import { dmsApi, usersApi } from '../../api'
 import { useAuthStore } from '../../stores/authStore'
@@ -13,6 +14,7 @@ import Input from '../../components/ui/Input'
 import Badge from '../../components/ui/Badge'
 import { DragHandle } from '../../components/ui/DragHandle'
 import { BlockUserButton } from '../../components/users/BlockUserButton'
+import ConnectButton from '../../components/connections/ConnectButton'
 import { SpotifyEmbed } from '../../components/chat/SpotifyEmbed'
 import { extractSpotifyEmbed } from '../../lib/spotifyExtract'
 import { useResizableWidth } from '../../hooks/useResizableWidth'
@@ -50,6 +52,7 @@ export default function DmsPage() {
   // small GET per thread switch; we cache via the BlockedUsersSection's
   // own load when the user visits Profile.
   const [otherIsBlocked, setOtherIsBlocked] = useState(false)
+  const connectionRequests = useConnectionsStore((s) => s.incoming.length)
   useEffect(() => {
     if (!otherUserId) { setOtherIsBlocked(false); return }
     let cancelled = false
@@ -199,13 +202,29 @@ export default function DmsPage() {
         <div className="flex flex-col h-full w-full">
         <div className="h-14 px-4 flex items-center justify-between border-b border-[var(--color-line)]">
           <h2 className="text-sm font-semibold tracking-tight">Direct messages</h2>
-          <button
-            onClick={() => setShowSearch((s) => !s)}
-            className="w-7 h-7 rounded-md text-[var(--color-fg-dim)] hover:text-[var(--color-fg)] hover:bg-[var(--color-surface-2)] inline-flex items-center justify-center transition-colors"
-            aria-label="Start new DM"
-          >
-            <Plus size={14} />
-          </button>
+          <div className="flex items-center gap-1">
+            {/* Phones have no sidebar — Connections lives here too. */}
+            <button
+              onClick={() => navigate('/connections')}
+              className="relative w-7 h-7 rounded-md text-[var(--color-fg-dim)] hover:text-[var(--color-fg)] hover:bg-[var(--color-surface-2)] inline-flex items-center justify-center transition-colors"
+              aria-label="Connections"
+              title="Connections"
+            >
+              <Users size={14} />
+              {connectionRequests > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-0.5 rounded-full bg-rose-500 text-white text-[9px] font-semibold inline-flex items-center justify-center">
+                  {connectionRequests}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => setShowSearch((s) => !s)}
+              className="w-7 h-7 rounded-md text-[var(--color-fg-dim)] hover:text-[var(--color-fg)] hover:bg-[var(--color-surface-2)] inline-flex items-center justify-center transition-colors"
+              aria-label="Start new DM"
+            >
+              <Plus size={14} />
+            </button>
+          </div>
         </div>
 
         {showSearch && (
@@ -319,6 +338,8 @@ export default function DmsPage() {
                 <p className="text-[11px] text-[var(--color-accent-fg)]">typing…</p>
               )}
             </div>
+            {/* Connect — once you're connected you can call each other. */}
+            {otherUserId && !otherIsBlocked && <ConnectButton userId={otherUserId} />}
             {/* Block / Unblock — tucked into the header so it's there
                 when needed without dominating the chat. Visibility logic
                 lives in the button (two-tap confirm on first block). */}

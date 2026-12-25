@@ -35,6 +35,7 @@ import Button from '../../components/ui/Button'
 import IconButton from '../../components/ui/IconButton'
 import Input from '../../components/ui/Input'
 import Avatar from '../../components/ui/Avatar'
+import ConnectButton from '../../components/connections/ConnectButton'
 
 interface UserSearchHit {
   userId: string
@@ -74,6 +75,19 @@ export default function DirectCallPage() {
   const [searchHits, setSearchHits] = useState<UserSearchHit[]>([])
   const [picked, setPicked] = useState<UserSearchHit | null>(null)
   const [searching, setSearching] = useState(false)
+  // Direct calls ring connections only (unless the other person allows
+  // "everyone"). null = still checking.
+  const [canCallPicked, setCanCallPicked] = useState<boolean | null>(null)
+  useEffect(() => { setCanCallPicked(null) }, [picked?.userId])
+
+  // "Call" from the Connections page lands here with the person picked.
+  useEffect(() => {
+    const cu = (location.state as { callUser?: { userId: string; username: string } } | null)?.callUser
+    if (!cu?.userId) return
+    setPicked({ userId: cu.userId, username: cu.username, trustScore: 0, ageVerified: false })
+    setTargetInput(cu.username)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.key])
 
   // When the user clicked "Accept" in IncomingCallModal we navigate
   // here with state {roomName | autoJoinRoomName, ...}. Pick that up on
@@ -169,6 +183,7 @@ export default function DirectCallPage() {
       const msg =
         payload.reason === 'expired_or_invalid' ? 'Invite expired.'
         : payload.reason === 'not_invited' ? "You weren't the recipient of this invite."
+        : payload.reason === 'not_connected' ? 'You can only call people you’re connected with. Send a connection request first.'
         : 'Invite failed.'
       showToast({ type: 'warning', title: 'Call invite', message: msg, duration: 3000 })
       setState({ kind: 'idle' })
@@ -360,8 +375,9 @@ export default function DirectCallPage() {
                 <Avatar name={picked.username} size="sm" />
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-medium text-[var(--color-fg)]">{picked.username}</p>
-                  <p className="text-[11px] text-[var(--color-fg-faint)]">Trust {picked.trustScore}/100</p>
+                  {picked.trustScore > 0 && <p className="text-[11px] text-[var(--color-fg-faint)]">Trust {picked.trustScore}/100</p>}
                 </div>
+                <ConnectButton userId={picked.userId} onStatus={(_s, canCall) => setCanCallPicked(canCall)} />
                 <button
                   type="button"
                   onClick={() => { setPicked(null); setTargetInput('') }}
@@ -409,6 +425,11 @@ export default function DirectCallPage() {
               </div>
             )}
 
+            {picked && canCallPicked === false && (
+              <p className="text-xs text-[var(--color-fg-dim)] bg-[var(--color-surface-2)] border border-[var(--color-line)] rounded-md px-3 py-2">
+                You can call people you’re connected with. Send {picked.username} a connection request — once they accept, you can ring them.
+              </p>
+            )}
             <Input
               label="Message (optional)"
               placeholder="Hey, got a sec?"
@@ -420,10 +441,13 @@ export default function DirectCallPage() {
               fullWidth
               size="lg"
               leftIcon={<PhoneCall size={15} />}
-              disabled={!picked && !targetInput.trim()}
+              disabled={!picked || canCallPicked !== true}
             >
               Ring them
             </Button>
+            <p className="text-[11px] text-center text-[var(--color-fg-faint)]">
+              Want to meet someone new? Random 1-on-1 and group calls are open to everyone.
+            </p>
           </form>
         )}
 

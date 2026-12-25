@@ -10,6 +10,7 @@ export type FeatureIconId =
   | 'chat'
   | 'video'
   | 'dms'
+  | 'connections'
   | 'persona'
   | 'time-capsule'
   | 'story-chain'
@@ -27,6 +28,7 @@ export const DEFAULT_FEATURE_ORDER: FeatureIconId[] = [
   'chat',
   'video',
   'dms',
+  'connections',
   'persona',
   'time-capsule',
   'story-chain',
@@ -117,12 +119,16 @@ export const useUiStore = create<UiState>()(
       // leave the icon hidden from existing users.
       onRehydrateStorage: () => (state) => {
         if (!state) return
-        const known = new Set(state.featureOrder ?? [])
-        const merged = [
-          ...(state.featureOrder ?? []),
-          ...DEFAULT_FEATURE_ORDER.filter((id) => !known.has(id)),
-        ]
-        state.featureOrder = merged as FeatureIconId[]
+        // A new id goes right after its neighbour in the default order
+        // (e.g. Connections next to Direct messages), not at the very end.
+        const merged = [...(state.featureOrder ?? [])] as FeatureIconId[]
+        DEFAULT_FEATURE_ORDER.forEach((id, i) => {
+          if (merged.includes(id)) return
+          const prev = DEFAULT_FEATURE_ORDER.slice(0, i).reverse().find((p) => merged.includes(p))
+          const at = prev ? merged.indexOf(prev) + 1 : 0
+          merged.splice(at, 0, id)
+        })
+        state.featureOrder = merged
       },
     },
   ),

@@ -10,6 +10,7 @@ import { StreamVideo } from '../../components/call/RandomCallWidget'
 import { formatCallTime, useCallSeconds } from '../../lib/callTime'
 import { useModerationPolicy } from '../../lib/moderationPolicy'
 import IconButton from '../../components/ui/IconButton'
+import ConnectButton from '../../components/connections/ConnectButton'
 
 /**
  * Random 1-on-1 video — VIEW ONLY.
@@ -30,6 +31,7 @@ export default function VideoPage() {
   const micOn = useRandomCallStore((s) => s.micOn)
   const camOn = useRandomCallStore((s) => s.camOn)
   const startedAt = useRandomCallStore((s) => s.startedAt)
+  const partnerId = useRandomCallStore((s) => s.partnerId)
   const callSeconds = useCallSeconds(status === 'connected' ? startedAt : null)
 
   const isConnected = status === 'connected'
@@ -77,13 +79,20 @@ export default function VideoPage() {
             <span className="text-xs font-medium tracking-tight">{remoteStream ? 'Connected' : 'Connecting…'}</span>
             <span className="text-xs text-white/50 tabular-nums">· {formatCallTime(callSeconds)}</span>
           </div>
-          <button
-            onClick={handleReport}
-            className="text-xs text-white/70 hover:text-white transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-md hover:bg-white/10"
-          >
-            <Flag size={13} />
-            Report
-          </button>
+          <div className="flex items-center gap-2">
+            {/* Liked talking? Connect — your name stays hidden from them
+                until they accept, theirs from you. Guests can't connect. */}
+            {partnerId && !user?.isGuest && (
+              <ConnectButton key={partnerId} userId={partnerId} source="random" tone="dark" />
+            )}
+            <button
+              onClick={handleReport}
+              className="text-xs text-white/70 hover:text-white transition-colors flex items-center gap-1.5 px-2.5 py-1 rounded-md hover:bg-white/10"
+            >
+              <Flag size={13} />
+              Report
+            </button>
+          </div>
         </div>
       )}
 
