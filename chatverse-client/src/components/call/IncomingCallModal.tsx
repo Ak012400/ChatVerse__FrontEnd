@@ -13,11 +13,13 @@ const INVITE_TTL_SECS = 60
  * Global "someone is calling you" surface. Mounted once at AppLayout
  * level, listens to useCallStore which is populated by useChatHub.
  *
- * Multi-call semantics (new):
- *   • The primary (newest) ringer is rendered as a full modal so a
- *     single incoming call feels exactly like before — the upgrade
- *     is invisible until a second invite arrives.
- *   • When ≥2 calls are queued, the modal grows a collapsible list
+ * Shown as a small heads-up card at the top of the screen (name,
+ * decline, accept). It does NOT cover or block the rest of the app —
+ * people can keep chatting/scrolling while it rings.
+ *
+ * Multi-call semantics:
+ *   • The primary (newest) ringer is the card's main row.
+ *   • When ≥2 calls are queued, the card grows a collapsible list
  *     of the rest with a "+N more" badge, plus a "Reject all" button
  *     so the user can dismiss the whole pile in one tap. Picking any
  *     individual call auto-declines the others — talking to two people
@@ -142,52 +144,61 @@ export default function IncomingCallModal() {
     clearAllIncoming()
   }
 
+  const primaryLeft = secondsLeftFor(primary)
+
+  // A heads-up card at the top of the screen — NOT a full-screen modal.
+  // The old version dimmed and blocked the whole app while ringing; now
+  // only this card takes clicks and everything else keeps working.
+  // (Top-centre, because the top-right corner already holds toasts, game
+  // invites and room requests.)
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-4"
-      role="dialog"
-      aria-modal="true"
+      className="fixed top-3 left-1/2 -translate-x-1/2 z-[10000] w-[calc(100vw-1.5rem)] sm:w-[400px]"
+      role="alertdialog"
+      aria-modal="false"
+      aria-label={`Incoming call from ${primary.callerName}`}
     >
       <div
-        className="w-full sm:max-w-sm bg-[var(--color-surface-1)] border border-[var(--color-line)]
-                   rounded-t-2xl sm:rounded-md shadow-2xl flex flex-col max-h-[80vh]"
+        className="cv-pop bg-[var(--color-surface-1)] border border-[var(--color-line-strong)]
+                   rounded-2xl shadow-2xl flex flex-col max-h-[70vh] overflow-hidden"
       >
-        {/* Primary call card */}
-        <div className="px-5 pt-6 pb-5 flex flex-col items-center text-center">
-          <div className="relative">
-            <Avatar name={primary.callerName} size="lg" />
-            <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[var(--color-accent)] text-white flex items-center justify-center animate-pulse">
-              <Phone size={12} />
-            </span>
+        {/* Primary call — one compact row */}
+        <div className="px-3 py-3 flex items-center gap-3">
+          <div className="relative shrink-0">
+            <span className="absolute inset-0 rounded-full bg-[var(--color-success)]/40 animate-ping" aria-hidden="true" />
+            <Avatar name={primary.callerName} size="md" />
           </div>
-          <p className="mt-3 text-base font-semibold text-[var(--color-fg)]">{primary.callerName}</p>
-          <p className="text-xs text-[var(--color-fg-mute)] mt-0.5">
-            Incoming call · {secondsLeftFor(primary)}s
-          </p>
-          {primary.message && (
-            <p className="mt-3 text-sm text-[var(--color-fg-dim)] italic">
-              "{primary.message}"
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-[var(--color-fg)] truncate">{primary.callerName}</p>
+            <p className="text-[11px] text-[var(--color-fg-mute)] truncate">
+              Incoming call · {primaryLeft}s
+              {primary.message && <span className="italic text-[var(--color-fg-dim)]"> · "{primary.message}"</span>}
             </p>
-          )}
-
-          <div className="mt-5 flex items-center gap-4">
-            <button
-              onClick={() => handleDecline(primary)}
-              className="w-12 h-12 rounded-full bg-[var(--color-danger)] hover:bg-[var(--color-danger-hover)] text-white inline-flex items-center justify-center active:scale-95 transition-transform"
-              aria-label="Decline"
-              title="Decline"
-            >
-              <PhoneOff size={18} />
-            </button>
-            <button
-              onClick={() => handleAccept(primary)}
-              className="w-12 h-12 rounded-full bg-[var(--color-success)] hover:bg-[var(--color-success-hover)] text-white inline-flex items-center justify-center active:scale-95 transition-transform"
-              aria-label="Accept"
-              title="Accept"
-            >
-              <Phone size={18} />
-            </button>
           </div>
+          <button
+            onClick={() => handleDecline(primary)}
+            className="w-10 h-10 shrink-0 rounded-full bg-[var(--color-danger)] hover:bg-[var(--color-danger-hover)] text-white inline-flex items-center justify-center active:scale-95 transition-transform"
+            aria-label="Decline"
+            title="Decline"
+          >
+            <PhoneOff size={16} />
+          </button>
+          <button
+            onClick={() => handleAccept(primary)}
+            className="w-10 h-10 shrink-0 rounded-full bg-[var(--color-success)] hover:bg-[var(--color-success-hover)] text-white inline-flex items-center justify-center active:scale-95 transition-transform"
+            aria-label="Accept"
+            title="Accept"
+          >
+            <Phone size={16} />
+          </button>
+        </div>
+
+        {/* Ring time left */}
+        <div className="h-0.5 bg-[var(--color-surface-2)]">
+          <div
+            className="h-full bg-[var(--color-success)] transition-[width] duration-500 ease-linear"
+            style={{ width: `${(primaryLeft / INVITE_TTL_SECS) * 100}%` }}
+          />
         </div>
 
         {/* Additional callers — collapsible list */}
