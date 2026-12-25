@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import {
-  PhoneCall, PhoneOff, UserPlus, X, Mic, MicOff,
+  PhoneCall, PhoneOff, UserPlus, Mic, MicOff,
   Video as VideoIcon, VideoOff, Loader2,
 } from 'lucide-react'
 import { CaptionOverlay, CaptionsToggle, CaptionTTSToggle } from '../../components/call/CaptionOverlay'
@@ -140,12 +140,6 @@ export default function DirectCallPage() {
     const conn = getConnection()
     if (!conn) return
 
-    const onIncomingCall = (payload: {
-      inviteId: string; callerId: string; callerName: string; roomName: string; message?: string
-    }) => {
-      setState((prev) => prev.kind === 'idle' ? { kind: 'incoming', ...payload } : prev)
-    }
-
     const onCallAccepted = async (payload: { inviteId: string; roomName: string }) => {
       // Only join for an invite WE sent and haven't cancelled, or one we
       // accepted from this page's own incoming overlay. (Callees coming
@@ -184,14 +178,20 @@ export default function DirectCallPage() {
       setState({ kind: 'inviting', targetUserId: payload.targetUserId, inviteId: payload.inviteId, roomName: payload.roomName })
     }
 
-    conn.on('IncomingCall', onIncomingCall)
+    // Caller hung up before we answered → leave the incoming state.
+    const onCallCancelled = (payload: { inviteId: string }) => {
+      const cur = stateRef.current
+      if (cur.kind === 'incoming' && cur.inviteId === payload.inviteId) setState({ kind: 'idle' })
+    }
+
+    conn.on('CallCancelled', onCallCancelled)
     conn.on('CallAccepted', onCallAccepted)
     conn.on('CallDeclined', onCallDeclined)
     conn.on('CallError', onCallError)
     conn.on('CallInviteSent', onInviteSent)
 
     return () => {
-      conn.off('IncomingCall', onIncomingCall)
+      conn.off('CallCancelled', onCallCancelled)
       conn.off('CallAccepted', onCallAccepted)
       conn.off('CallDeclined', onCallDeclined)
       conn.off('CallError', onCallError)
@@ -206,21 +206,13 @@ export default function DirectCallPage() {
     await safeInvoke('InviteToCall', targetId, inviteMessage || null)
   }
 
-  const handleAccept = async () => {
-    if (state.kind !== 'incoming') return
-    await safeInvoke('AcceptCall', state.inviteId)
-  }
-
-  const handleDecline = async () => {
-    if (state.kind !== 'incoming') return
-    await safeInvoke('DeclineCall', state.inviteId)
-    setState({ kind: 'idle' })
-  }
-
   const handleHangUpInvite = async () => {
-    // Forget the invite so a late "accept" doesn't pull us into the call.
-    cancelOutgoingInvite(state.kind === 'inviting' ? state.inviteId : undefined)
+    // Forget the invite so a late "accept" doesn't pull us into the call,
+    // and tell the server so the other side stops ringing right away.
+    const inviteId = state.kind === 'inviting' ? state.inviteId : undefined
+    cancelOutgoingInvite(inviteId)
     setState({ kind: 'idle' })
+    if (inviteId) await safeInvoke('CancelCall', inviteId)
   }
   const handleEndCall = () => { setState({ kind: 'idle' }) }
 
@@ -443,39 +435,9 @@ export default function DirectCallPage() {
         </button>
       </div>
 
-      {state.kind === 'incoming' && (
-        <div className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-          <div className="w-full max-w-sm bg-[var(--color-surface-1)] border border-[var(--color-line)] rounded-lg p-6 shadow-2xl">
-            <div className="text-center mb-5">
-              <div className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-[var(--color-accent-soft)] border border-[rgba(99,102,241,0.3)] mb-4 animate-pulse">
-                <PhoneCall size={22} className="text-[var(--color-accent-fg)]" />
-              </div>
-              <p className="text-sm text-[var(--color-fg-faint)]">Incoming call from</p>
-              <p className="text-lg font-semibold tracking-tight mt-1">{state.callerName}</p>
-              {state.message && (
-                <p className="text-xs text-[var(--color-fg-dim)] mt-2 italic">&ldquo;{state.message}&rdquo;</p>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5">
-              <button
-                onClick={handleDecline}
-                className="h-11 rounded-md bg-[var(--color-surface-2)] border border-[var(--color-line)] hover:bg-[var(--color-surface-3)] text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <X size={15} />
-                Decline
-              </button>
-              <button
-                onClick={handleAccept}
-                className="h-11 rounded-md bg-[var(--color-success)] hover:bg-[#16a34a] text-white text-sm font-medium inline-flex items-center justify-center gap-1.5 transition-colors"
-              >
-                <PhoneCall size={15} />
-                Accept
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Incoming calls are answered from the global heads-up card
+          (IncomingCallModal) on every page — this page used to stack its
+          own full-screen overlay on top of it. */}
     </div>
   )
 }

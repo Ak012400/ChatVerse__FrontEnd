@@ -169,7 +169,14 @@ export default function IncomingCallModal() {
             <Avatar name={primary.callerName} size="md" />
           </div>
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-[var(--color-fg)] truncate">{primary.callerName}</p>
+            <p className="text-sm font-semibold text-[var(--color-fg)] truncate">
+              {primary.callerName}
+              {others.length > 0 && (
+                <span className="ml-1.5 align-middle text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-[var(--color-surface-2)] text-[var(--color-fg-mute)]">
+                  1 of {incoming.length}
+                </span>
+              )}
+            </p>
             <p className="text-[11px] text-[var(--color-fg-mute)] truncate">
               Incoming call · {primaryLeft}s
               {primary.message && <span className="italic text-[var(--color-fg-dim)]"> · "{primary.message}"</span>}
@@ -201,65 +208,93 @@ export default function IncomingCallModal() {
           />
         </div>
 
-        {/* Additional callers — collapsible list */}
+        {/* 2–5 calls at once: one slim strip under the main call. Collapsed
+            it shows who else is calling as a row of faces; tap to open the
+            full list. A single call looks exactly like before. */}
         {others.length > 0 && (
           <div className="border-t border-[var(--color-line)] flex flex-col min-h-0">
-            <button
-              onClick={() => setOthersExpanded((v) => !v)}
-              className="shrink-0 px-4 py-2.5 flex items-center justify-between text-[11px] uppercase tracking-wider font-semibold text-[var(--color-fg-mute)] hover:text-[var(--color-fg)] transition-colors"
-            >
-              <span className="flex items-center gap-1.5">
-                <Users size={11} /> +{others.length} more calling
-              </span>
-              {othersExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
-            </button>
+            <div className="shrink-0 pl-3 pr-2 py-1.5 flex items-center gap-2">
+              <button
+                onClick={() => setOthersExpanded((v) => !v)}
+                className="flex-1 min-w-0 flex items-center gap-2 text-left cv-press"
+                aria-expanded={othersExpanded}
+                aria-label={othersExpanded ? 'Hide other calls' : `Show ${others.length} more calls`}
+              >
+                <span className="flex -space-x-2 shrink-0" aria-hidden="true">
+                  {others.slice(0, 4).map((c) => (
+                    <span key={c.inviteId} className="rounded-full ring-2 ring-[var(--color-surface-1)]">
+                      <Avatar name={c.callerName} size="xs" />
+                    </span>
+                  ))}
+                </span>
+                <span className="text-[12px] text-[var(--color-fg-dim)] truncate">
+                  <span className="font-semibold text-[var(--color-fg)]">+{others.length}</span> more calling
+                  {!othersExpanded && others[0] && <span className="text-[var(--color-fg-faint)]"> · {others.map((c) => c.callerName).join(', ')}</span>}
+                </span>
+                <span className="ml-auto shrink-0 text-[var(--color-fg-mute)]">
+                  {othersExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </span>
+              </button>
+              <button
+                onClick={handleRejectAll}
+                className="shrink-0 h-7 px-2.5 rounded-full text-[11px] font-semibold
+                           bg-[var(--color-danger-soft)] text-[var(--color-danger-fg)]
+                           hover:bg-[var(--color-danger)] hover:text-white transition-colors"
+                title="Decline every call"
+              >
+                Reject all
+              </button>
+            </div>
 
             {othersExpanded && (
-              <ul className="flex-1 overflow-y-auto px-3 pb-2 space-y-1">
-                {others.map((c) => (
-                  <li
-                    key={c.inviteId}
-                    className="flex items-center gap-2 px-2 py-1.5 rounded-md bg-[var(--color-surface-2)]"
-                  >
-                    <Avatar name={c.callerName} size="xs" />
-                    <span className="flex-1 min-w-0">
-                      <span className="block text-[12px] font-medium text-[var(--color-fg)] truncate">
-                        {c.callerName}
-                      </span>
-                      <span className="block text-[10px] text-[var(--color-fg-mute)]">
-                        {secondsLeftFor(c)}s left
-                      </span>
-                    </span>
-                    <button
-                      onClick={() => handleAccept(c)}
-                      className="w-7 h-7 rounded-full bg-[var(--color-success)] hover:bg-[var(--color-success-hover)] text-white inline-flex items-center justify-center"
-                      aria-label={`Accept ${c.callerName}`}
-                      title="Accept (auto-declines others)"
-                    >
-                      <Phone size={11} />
-                    </button>
-                    <button
-                      onClick={() => handleDecline(c)}
-                      className="w-7 h-7 rounded-full bg-[var(--color-danger)] hover:bg-[var(--color-danger-hover)] text-white inline-flex items-center justify-center"
-                      aria-label={`Decline ${c.callerName}`}
-                      title="Decline"
-                    >
-                      <PhoneOff size={11} />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <div className="px-3 pb-1 text-[10px] text-[var(--color-fg-faint)] inline-flex items-center gap-1">
+                  <Users size={10} /> Answering one call declines the others.
+                </div>
+                <ul className="flex-1 overflow-y-auto px-2 pb-2 space-y-1">
+                  {others.map((c) => {
+                    const left = secondsLeftFor(c)
+                    return (
+                      <li
+                        key={c.inviteId}
+                        className="rounded-lg bg-[var(--color-surface-2)] overflow-hidden"
+                      >
+                        <div className="flex items-center gap-2 px-2 py-1.5">
+                          <Avatar name={c.callerName} size="sm" />
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-[13px] font-medium text-[var(--color-fg)] truncate">
+                              {c.callerName}
+                            </span>
+                            <span className="block text-[10px] text-[var(--color-fg-mute)] truncate">
+                              {left}s left{c.message && <span className="italic"> · "{c.message}"</span>}
+                            </span>
+                          </span>
+                          <button
+                            onClick={() => handleDecline(c)}
+                            className="w-8 h-8 shrink-0 rounded-full bg-[var(--color-danger)] hover:bg-[var(--color-danger-hover)] text-white inline-flex items-center justify-center active:scale-95 transition-transform"
+                            aria-label={`Decline ${c.callerName}`}
+                            title="Decline"
+                          >
+                            <PhoneOff size={13} />
+                          </button>
+                          <button
+                            onClick={() => handleAccept(c)}
+                            className="w-8 h-8 shrink-0 rounded-full bg-[var(--color-success)] hover:bg-[var(--color-success-hover)] text-white inline-flex items-center justify-center active:scale-95 transition-transform"
+                            aria-label={`Accept ${c.callerName}`}
+                            title="Accept (declines the others)"
+                          >
+                            <Phone size={13} />
+                          </button>
+                        </div>
+                        <div className="h-0.5 bg-[var(--color-surface-1)]">
+                          <div className="h-full bg-[var(--color-success)]/70 transition-[width] duration-500 ease-linear" style={{ width: `${(left / INVITE_TTL_SECS) * 100}%` }} />
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </>
             )}
-
-            <button
-              onClick={handleRejectAll}
-              className="shrink-0 mx-3 my-2 px-3 py-2 rounded-md
-                         bg-[var(--color-danger-soft)] hover:bg-[var(--color-danger)]
-                         text-[var(--color-danger-fg)] hover:text-white
-                         text-xs font-semibold transition-colors"
-            >
-              Reject all ({incoming.length})
-            </button>
           </div>
         )}
       </div>

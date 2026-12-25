@@ -4,7 +4,7 @@ import { useChatStore } from '../stores/chatStore'
 import { useAuthStore } from '../stores/authStore'
 import { useToastStore } from '../stores/toastStore'
 import { useDmStore, type DmMessage } from '../stores/dmStore'
-import { useCallStore } from '../stores/callStore'
+import { useCallStore, MAX_RINGING_CALLS } from '../stores/callStore'
 import { usePollsStore } from '../stores/pollsStore'
 import type { Message } from '../types'
 import type {
@@ -338,6 +338,15 @@ export function useChatHub() {
       message?: string
       expiresInSeconds?: number
     }) => {
+      // Max 5 ringing at once: a 6th caller pushes out the OLDEST ringing
+      // call — decline that one on the server so its caller isn't left
+      // ringing into the void.
+      const ringing = useCallStore.getState().incoming
+      const isRepeatCaller = ringing.some((c) => c.callerId === payload.callerId)
+      if (!isRepeatCaller && ringing.length >= MAX_RINGING_CALLS) {
+        const oldest = ringing[ringing.length - 1]
+        if (oldest) hub.invoke('DeclineCall', oldest.inviteId).catch(() => {})
+      }
       useCallStore.getState().setIncoming({
         inviteId: payload.inviteId,
         callerId: payload.callerId,
@@ -394,6 +403,16 @@ export function useChatHub() {
     // or DirectCallPage uses this to navigate into the live call.
     hub.on('CallAccepted', ({ inviteId, roomName }: { inviteId: string; roomName: string }) => {
       window.dispatchEvent(new CustomEvent('chatverse:call-accepted', { detail: { inviteId, roomName } }))
+    })
+
+    // The caller hung up before we answered — drop that ringing card now
+    // (it used to keep ringing for the full 60 s).
+    hub.on('CallCancelled', ({ inviteId, callerName }: { inviteId: string; callerName?: string }) => {
+      const wasRinging = useCallStore.getState().incoming.some((c) => c.inviteId === inviteId)
+      useCallStore.getState().removeIncoming(inviteId)
+      if (wasRinging) {
+        showToast({ type: 'info', title: 'Missed call', message: `${callerName ?? 'Someone'} hung up.`, duration: 4000 })
+      }
     })
 
     hub.on('CallDeclined', ({ inviteId }: { inviteId: string }) => {
@@ -536,6 +555,7 @@ export function useChatHub() {
       safeInvoke('InviteToCall', targetUserId, message ?? null),
     acceptCall: (inviteId: string) => safeInvoke('AcceptCall', inviteId),
     declineCall: (inviteId: string) => safeInvoke('DeclineCall', inviteId),
+    cancelCall: (inviteId: string) => safeInvoke('CancelCall', inviteId),
 
     // ── Rolling quiz (#general) ─────────────────────────────────
     // Submit lock-in: store the optimistic choice locally so the UI
