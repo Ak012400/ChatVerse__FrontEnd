@@ -8,7 +8,7 @@ import type {
   StageBracketChatMessageDto, StageBracketLiveKitToken,
   StageBracketKickedEvent, StageBracketBannedEvent,
   StageBracketMode, StageBracketPrivacy, StageBracketPreferredSide,
-  StageBracketSide,
+  StageBracketSide, StageBracketVerdict,
 } from '../types/stageBracket'
 
 // ============================================================
@@ -108,6 +108,15 @@ export function useStageBracketHub() {
         })
         useStageBracketStore.getState().setMicLivekit(null)
       }
+    })
+
+    hub.on('VerdictChanged', (e: { roundId: string; left: number; right: number }) => {
+      const cur = useStageBracketStore.getState().roomState
+      if (!cur?.round || cur.round.id !== e.roundId) return
+      useStageBracketStore.getState().setRoomState({
+        ...cur,
+        round: { ...cur.round, verdict: { left: e.left, right: e.right } },
+      })
     })
 
     hub.on('NominationCountChanged', (e: { count: number }) => {
@@ -261,6 +270,10 @@ export function useStageBracketHub() {
       safeInvoke<string>('SendChatMessage', roomId, content),
 
     // LiveKit
+    castVerdict: (roomId: string, side: StageBracketSide) =>
+      safeInvoke<StageBracketVerdict>('CastVerdict', roomId, side),
+    getMyVerdict: (roomId: string) =>
+      safeInvoke<StageBracketVerdict>('GetMyVerdict', roomId),
     getActiveMicToken: async (roomId: string) => {
       const creds = await safeInvoke<StageBracketLiveKitToken>('GetActiveMicToken', roomId)
       if (creds) setMicLivekit(creds)

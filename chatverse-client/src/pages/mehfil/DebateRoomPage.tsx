@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { scrollChatToEnd } from '../../lib/scrollChatToEnd'
 import {
   Flame, Hand, Send, Sparkles, Crown, X, Mic, MicOff,
   Shield, Star, BadgeCheck, Power, ChevronUp,
@@ -436,7 +437,7 @@ function ChatColumn({
   const endRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+    scrollChatToEnd(endRef.current)
   }, [(messages as any[]).length])
 
   const send = () => {

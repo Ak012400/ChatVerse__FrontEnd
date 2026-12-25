@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom'
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom'
+import { rememberPostLoginPath, postLoginPath } from './lib/postLoginRedirect'
 import { GoogleOAuthProvider } from '@react-oauth/google'
 import { useAuthStore } from './stores/authStore'
 import { authApi } from './api/auth'
@@ -41,6 +42,7 @@ import PricingPage         from './pages/billing/PricingPage'
 import AdminDashboardPage  from './pages/admin/AdminDashboardPage'
 import DmsPage             from './pages/dms/DmsPage'
 import CreateRoomPage      from './pages/rooms/CreateRoomPage'
+import JoinRoomPage        from './pages/rooms/JoinRoomPage'
 import GamingHallPage      from './pages/games/GamingHallPage'
 import QuizRoomPage         from './pages/games/QuizRoomPage'
 import PlayRoomPage         from './pages/games/PlayRoomPage'
@@ -74,8 +76,15 @@ import MockGatewayPage      from './pages/tokens/MockGatewayPage'
 // survives every in-app navigation.
 function AuthedShell() {
   const { token, isReady } = useAuthStore()
+  const location = useLocation()
   if (!isReady) return null
-  return token ? <AppLayout><Outlet /></AppLayout> : <Navigate to="/" replace />
+  if (!token) {
+    // Signed-out visitor opened e.g. a room invite link — remember it so
+    // sign-in / guest entry lands them there.
+    rememberPostLoginPath(location.pathname)
+    return <Navigate to="/" replace />
+  }
+  return <AppLayout><Outlet /></AppLayout>
 }
 
 // Token + layout are handled by AuthedShell; this is now only a marker so
@@ -87,7 +96,7 @@ function PrivateRoute({ children }: { children: React.ReactNode }) {
 function GuestRoute({ children }: { children: React.ReactNode }) {
   const { token, isReady } = useAuthStore()
   if (!isReady) return null
-  return !token ? <>{children}</> : <Navigate to="/chat" replace />
+  return !token ? <>{children}</> : <Navigate to={postLoginPath()} replace />
 }
 
 /**
@@ -200,6 +209,8 @@ export default function App() {
 
           {/* Create-room — registered only */}
           <Route path="/rooms/new" element={<RegisteredRoute><CreateRoomPage /></RegisteredRoute>} />
+          {/* Shared room invite links (guests can join too). */}
+          <Route path="/rooms/join/:token" element={<PrivateRoute><JoinRoomPage /></PrivateRoute>} />
 
           {/* Gaming Hall — registered only (no guests).
               GamingHallPage is the entry + room browser; QuizRoomPage
@@ -240,7 +251,7 @@ export default function App() {
           <Route path="/admin" element={<RegisteredRoute><AdminDashboardPage /></RegisteredRoute>} />
 
           {/* Feature rules / how-it-works — open to everyone logged in,
-              including guests, so they can learn what they\'re missing. */}
+              including guests, so they can learn what they're missing. */}
           <Route path="/about" element={<PrivateRoute><AboutFeaturesPage /></PrivateRoute>} />
 
           {/* Support — AI assistant + ticket form. Auth-gated so the

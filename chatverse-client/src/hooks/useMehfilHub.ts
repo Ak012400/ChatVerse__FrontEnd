@@ -99,6 +99,20 @@ export function useMehfilHub() {
       showToast({ type: 'info', title: `🎬  ${room.title} wrapped`, message: 'See you next time.', duration: 5000 })
     })
 
+    // Voice Room stage — speakers / raised hands / cap changed.
+    hub.on('VoiceStateChanged', (s: { roomId: string }) => {
+      if (!s?.roomId) return
+      window.dispatchEvent(new CustomEvent('chatverse:voice-state', { detail: s }))
+    })
+    // I was brought on stage / taken off it.
+    hub.on('VoiceRoleChanged', (r: { roomId: string; speaker: boolean }) => {
+      if (!r?.roomId) return
+      window.dispatchEvent(new CustomEvent('chatverse:voice-role', { detail: r }))
+      showToast(r.speaker
+        ? { type: 'success', title: '🎙  You\'re on stage', message: 'Your mic is on — tap it to mute.', duration: 4000 }
+        : { type: 'info', title: 'Off stage', message: 'You\'re listening again.', duration: 3000 })
+    })
+
     const startPromise = hub.start()
       .then(() => {
         sharedConnectionRef.current = hub
@@ -119,9 +133,13 @@ export function useMehfilHub() {
     if (sharedConnectionPromiseRef.current) {
       try { await sharedConnectionPromiseRef.current } catch { /* ignore */ }
     }
-    if (sharedConnectionRef.current) {
-      await sharedConnectionRef.current.stop()
-      sharedConnectionRef.current = null
+    // A consumer may have (re)mounted while we waited (React StrictMode,
+    // quick route swap) - keep the connection it reused instead of killing it.
+    if (sharedConsumerCount > 0) return
+    const conn = sharedConnectionRef.current
+    if (conn) {
+      await conn.stop()
+      if (sharedConnectionRef.current === conn) sharedConnectionRef.current = null
     }
     setConnState(signalR.HubConnectionState.Disconnected)
   }, [setConnState])
@@ -134,7 +152,8 @@ export function useMehfilHub() {
       sharedConsumerCount -= 1
       if (sharedConsumerCount <= 0) {
         sharedConsumerCount = 0
-        disconnect()
+        // Defer one tick so a remount in the same commit re-acquires first.
+        setTimeout(() => { if (sharedConsumerCount === 0) disconnect() }, 0)
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -219,5 +238,29 @@ export function useMehfilHub() {
       await ensureConnected()
       return sharedConnectionRef.current!.invoke<{ id: string; giftType: string; tokenAmount: number }>('Tip', roomId, giftType)
     },
+
+    // ── Voice Room stage ──────────────────────────────────────
+    joinVoice: async (roomId: string): Promise<VoiceJoin> => {
+      await ensureConnected()
+      return sharedConnectionRef.current!.invoke<VoiceJoin>('JoinVoice', roomId)
+    },
+    raiseHand: async (roomId: string) => { await ensureConnected(); return sharedConnectionRef.current!.invoke('RaiseHand', roomId) },
+    lowerHand: async (roomId: string) => { await ensureConnected(); return sharedConnectionRef.current!.invoke('LowerHand', roomId) },
+    approveSpeaker: async (roomId: string, userId: string) => { await ensureConnected(); return sharedConnectionRef.current!.invoke('ApproveSpeaker', roomId, userId) },
+    removeSpeaker: async (roomId: string, userId: string) => { await ensureConnected(); return sharedConnectionRef.current!.invoke('RemoveSpeaker', roomId, userId) },
+    setSpeakerCap: async (roomId: string, cap: number) => { await ensureConnected(); return sharedConnectionRef.current!.invoke('SetSpeakerCap', roomId, cap) },
   }
+}
+
+export interface VoiceStageState {
+  roomId: string
+  speakerCap: number
+  maxCap: number
+  host: { userId: string; username: string }
+  speakers: { userId: string; username: string; since: string }[]
+  hands: { userId: string; username: string; raisedAt: string }[]
+}
+export interface VoiceJoin {
+  livekit: { roomName: string; serverUrl: string; token: string; canPublish: boolean }
+  state: VoiceStageState
 }

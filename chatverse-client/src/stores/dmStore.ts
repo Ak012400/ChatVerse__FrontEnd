@@ -32,6 +32,10 @@ interface DmState {
   threads: Record<string, DmMessage[]>
   /** keyed by conversationId — counterparts who are currently typing */
   typingIn: Record<string, string[]>
+  /** The thread open on screen right now (DmsPage), if any. Messages
+   *  arriving in it are already being read, so they don't count as unread. */
+  activeOtherUserId: string | null
+  setActiveOther: (otherUserId: string | null) => void
 
   setConversations: (cs: DmConversation[]) => void
   upsertConversationFromMessage: (msg: DmMessage, myUserId: string) => void
@@ -55,6 +59,8 @@ export const useDmStore = create<DmState>((set) => ({
   conversations: [],
   threads: {},
   typingIn: {},
+  activeOtherUserId: null,
+  setActiveOther: (otherUserId) => set({ activeOtherUserId: otherUserId }),
 
   // Server-side `cs` is the canonical list, but if the user just
   // picked a brand-new search result the server doesn't know about
@@ -84,7 +90,7 @@ export const useDmStore = create<DmState>((set) => ({
       }
       // Build a deterministic conversation id matching the backend's
       // sorted-pair convention (`MongoService.ConversationIdFor`).
-      const convId = [myUserId, otherUserId].sort().join('|')
+      const convId = `dm:${[myUserId, otherUserId].sort().join('-')}`
       const optimistic: DmConversation = {
         conversationId: convId,
         otherUserId,
@@ -105,7 +111,8 @@ export const useDmStore = create<DmState>((set) => ({
     set((s) => {
       const otherUserId = msg.senderId === myUserId ? msg.recipientId : msg.senderId
       const existing = s.conversations.find((c) => c.otherUserId === otherUserId)
-      const isIncoming = msg.recipientId === myUserId
+      // A message into the thread that's open on screen is read already.
+      const isIncoming = msg.recipientId === myUserId && s.activeOtherUserId !== otherUserId
 
       const updated: DmConversation = existing
         ? {

@@ -182,9 +182,13 @@ export function usePyaarLiveHub() {
     if (sharedConnectionPromiseRef.current) {
       try { await sharedConnectionPromiseRef.current } catch { /* ignore */ }
     }
-    if (sharedConnectionRef.current) {
-      await sharedConnectionRef.current.stop()
-      sharedConnectionRef.current = null
+    // A consumer may have (re)mounted while we waited (React StrictMode,
+    // quick route swap) - keep the connection it reused instead of killing it.
+    if (sharedConsumerCount > 0) return
+    const conn = sharedConnectionRef.current
+    if (conn) {
+      await conn.stop()
+      if (sharedConnectionRef.current === conn) sharedConnectionRef.current = null
     }
     setConnState(signalR.HubConnectionState.Disconnected)
   }, [setConnState])
@@ -197,7 +201,8 @@ export function usePyaarLiveHub() {
       sharedConsumerCount -= 1
       if (sharedConsumerCount <= 0) {
         sharedConsumerCount = 0
-        disconnect()
+        // Defer one tick so a remount in the same commit re-acquires first.
+        setTimeout(() => { if (sharedConsumerCount === 0) disconnect() }, 0)
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -263,6 +268,12 @@ export function usePyaarLiveHub() {
     unwatchCouple: async (coupleId: string): Promise<{ ok: boolean }> => {
       await ensureConnected()
       return sharedConnectionRef.current!.invoke<{ ok: boolean }>('UnwatchCouple', coupleId)
+    },
+    /** LiveKit creds for a couple's live stage — members may publish,
+     *  everyone else listens/watches. */
+    getCoupleMediaToken: async (coupleId: string): Promise<{ roomName: string; serverUrl: string; token: string; canPublish: boolean }> => {
+      await ensureConnected()
+      return sharedConnectionRef.current!.invoke('GetCoupleMediaToken', coupleId)
     },
     toggleCoupleVideo: async (active: boolean): Promise<{ ok: boolean; videoActive: boolean; livekitRoomName: string | null }> => {
       await ensureConnected()

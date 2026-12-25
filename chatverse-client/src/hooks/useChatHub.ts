@@ -13,8 +13,10 @@ import type {
   RollingQuizRevealed,
   RollingQuizLeaderboard,
   RollingQuizScored,
+  GameRoomInviteDto,
 } from '../types/games'
 import type { PollDto } from '../types/polls'
+import { useNotificationStore } from '../stores/notificationStore'
 
 const HUB_URL = (import.meta.env.VITE_API_URL ?? 'https://localhost:7217/api').replace('/api', '') + '/hubs/chat'
 
@@ -194,6 +196,50 @@ export function useChatHub() {
     hub.on('UserLeft', ({ activeCount, roomSlug }: any) => setOnlineCount(roomSlug, activeCount))
     hub.on('Error', (msg: string) => showToast({ type: 'error', title: 'Error', message: msg, duration: 4000 }))
 
+    // ── Owner approval for user-created rooms ───────────────────
+    // Owner side: someone asked to enter one of my rooms.
+    hub.on('RoomJoinRequest', (req: { roomSlug: string; roomName: string; userId: string; username: string }) => {
+      if (!req?.roomSlug) return
+      window.dispatchEvent(new CustomEvent('chatverse:room-join-request', { detail: req }))
+      try {
+        useNotificationStore.getState().add({
+          type: 'room-join-request',
+          title: `${req.username} wants to join`,
+          body: req.roomName,
+          payload: { ...req },
+        })
+      } catch { /* optional */ }
+    })
+    // Requester side: the owner decided.
+    hub.on('RoomJoinDecision', (d: { roomSlug: string; roomName: string; approved: boolean }) => {
+      if (!d?.roomSlug) return
+      window.dispatchEvent(new CustomEvent('chatverse:room-join-decision', { detail: d }))
+      showToast(d.approved
+        ? { type: 'success', title: 'You\'re in', message: `The owner approved you for ${d.roomName}.`, duration: 5000 }
+        : { type: 'info', title: 'Request declined', message: `The owner of ${d.roomName} declined your request.`, duration: 5000 })
+    })
+    // Tried to enter / post without approval.
+    hub.on('RoomAccessDenied', (d: { roomSlug: string; status: string }) => {
+      if (!d?.roomSlug) return
+      window.dispatchEvent(new CustomEvent('chatverse:room-access-denied', { detail: d }))
+    })
+
+    // Game-room invites arrive on THIS app-wide connection (the game hub
+    // only exists on game pages, so invites sent there never reached
+    // anyone browsing elsewhere). GameInviteListener renders the banner.
+    hub.on('GameRoomInvite', (invite: GameRoomInviteDto) => {
+      if (!invite?.inviteId) return
+      window.dispatchEvent(new CustomEvent('chatverse:game-invite', { detail: invite }))
+      try {
+        useNotificationStore.getState().add({
+          type: 'game-invite',
+          title: `${invite.fromUsername} invited you`,
+          body: `${invite.type} · ${invite.roomName}`,
+          payload: { ...invite },
+        })
+      } catch { /* never break invites over the notification center */ }
+    })
+
     // ─── Ambient question ticker ──────────────────────────────
     // The server pushes one of these to gameable rooms (Gaming
     // Lounge / Mini Game) every few minutes. The room slug is the
@@ -261,6 +307,11 @@ export function useChatHub() {
       const otherUserId = msg.senderId === me ? msg.recipientId : msg.senderId
       dm.appendToThread(otherUserId, msg)
       dm.upsertConversationFromMessage(msg, me)
+      // Arrived in the thread that's open → it's read; tell the server so
+      // the unread count and the sender's read receipt stay right.
+      if (msg.recipientId === me && dm.activeOtherUserId === otherUserId) {
+        hub.invoke('MarkDmRead', otherUserId).catch(() => { /* best effort */ })
+      }
     })
 
     hub.on('DmTyping', ({ conversationId, senderName }: { conversationId: string; senderName: string }) => {
@@ -402,9 +453,16 @@ export function useChatHub() {
     if (connectionPromiseRef.current) {
       try { await connectionPromiseRef.current } catch { /* ignore */ }
     }
-    if (connectionRef.current) {
-      await connectionRef.current.stop()
-      connectionRef.current = null
+    // A consumer may have (re)mounted while we waited — React StrictMode's
+    // mount→unmount→mount, or a quick route swap. Stopping now would kill
+    // the connection it just reused, and nothing would ever reconnect:
+    // no DMs, typing, call invites or game invites until a full reload.
+    if (sharedConsumerCount > 0) return
+    const conn = connectionRef.current
+    if (conn) {
+      await conn.stop()
+      // Only clear the ref if a newer connection hasn't replaced it.
+      if (connectionRef.current === conn) connectionRef.current = null
     }
     // Last consumer gone (logout) — forget group memberships.
     activeGroupJoins.clear()
@@ -424,7 +482,8 @@ export function useChatHub() {
       sharedConsumerCount -= 1
       if (sharedConsumerCount <= 0) {
         sharedConsumerCount = 0
-        disconnect()
+        // Defer one tick: a remount in the same commit re-acquires first.
+        setTimeout(() => { if (sharedConsumerCount === 0) disconnect() }, 0)
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

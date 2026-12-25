@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Bell, Check, X, Gamepad2, AlertCircle } from 'lucide-react'
+import { Bell, Check, X, Gamepad2, AlertCircle, UserPlus } from 'lucide-react'
 import { useNotificationStore, type AppNotification } from '../../stores/notificationStore'
 import IconButton from '../ui/IconButton'
 
@@ -43,10 +43,18 @@ export default function NotificationBell() {
   const handleItemClick = (n: AppNotification) => {
     markRead(n.id)
     if (n.type === 'game-invite') {
-      const slug = (n.payload as { slug?: string })?.slug
+      const { slug, type } = (n.payload ?? {}) as { slug?: string; type?: string }
       if (slug) {
         setOpen(false)
-        navigate(`/play/${slug}`)
+        // Route by game type — every invite used to open the chess page.
+        navigate(type === 'Chess' ? `/play/${slug}` : type === 'Ludo' ? `/ludo/${slug}` : `/games/${slug}`)
+      }
+    }
+    if (n.type === 'room-join-request') {
+      const roomSlug = (n.payload as { roomSlug?: string })?.roomSlug
+      if (roomSlug) {
+        setOpen(false)
+        navigate(`/chat/${roomSlug}`)   // the room's Requests panel
       }
     }
   }
@@ -109,6 +117,9 @@ export default function NotificationBell() {
                       <span className="mt-0.5 shrink-0">
                         {n.type === 'game-invite' && (
                           <Gamepad2 size={12} className="text-[var(--color-accent-fg)]" />
+                        )}
+                        {n.type === 'room-join-request' && (
+                          <UserPlus size={12} className="text-[var(--color-accent-fg)]" />
                         )}
                         {n.type === 'room-closed' && (
                           <X size={12} className="text-[var(--color-warning-fg)]" />

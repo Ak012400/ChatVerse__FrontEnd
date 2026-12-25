@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { scrollChatToEnd } from '../../lib/scrollChatToEnd'
 import {
   Mic, MicOff, Hand, Send, Shield, Crown, X, Lock, Globe,
   Copy, Check, Power, Sparkles, Volume2, BadgeCheck, ChevronUp,
   Skull, Flame,
 } from 'lucide-react'
 import { LiveKitRoom, RoomAudioRenderer, useLocalParticipant } from '@livekit/components-react'
+import TapToHear from '../../components/audio/TapToHear'
 import type { RoomOptions } from 'livekit-client'
 
 import Button from '../../components/ui/Button'
@@ -819,6 +821,7 @@ function CenterColumn({
             data-lk-theme="default"
           >
             <RoomAudioRenderer />
+            <TapToHear />
             {amICurrentSpeaker && <PerformerMicHelper />}
           </LiveKitRoom>
         </div>
@@ -878,7 +881,7 @@ function ChatColumn({
   const [showSeatForm, setShowSeatForm] = useState(false)
   const [showChallengeForm, setShowChallengeForm] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages.length])
+  useEffect(() => { scrollChatToEnd(endRef.current) }, [messages.length])
 
   const send = () => {
     const t = draft.trim()

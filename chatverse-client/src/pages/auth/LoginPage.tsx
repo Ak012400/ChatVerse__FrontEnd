@@ -7,6 +7,7 @@ import Button from '../../components/ui/Button'
 import Input from '../../components/ui/Input'
 import Logo from '../../components/ui/Logo'
 import GoogleSignInButton from '../../components/auth/GoogleSignInButton'
+import { postLoginPath } from '../../lib/postLoginRedirect'
 
 /**
  * Login page — visual revamp.
@@ -42,7 +43,7 @@ export default function LoginPage() {
         },
         data.token,
       )
-      navigate('/chat')
+      navigate(postLoginPath())
     } catch (err: any) {
       setError(err.response?.data?.error ?? 'Invalid credentials')
     } finally {

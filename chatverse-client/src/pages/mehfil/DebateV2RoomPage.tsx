@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Flame, Mic, MicOff, Hand, Send, Shield, Crown, X, Lock, Globe,
-  Copy, Check, Power, Sparkles, Volume2, BadgeCheck, ChevronUp,
+  Copy, Check, Power, Sparkles, BadgeCheck, ChevronUp,
 } from 'lucide-react'
 import { LiveKitRoom, RoomAudioRenderer, useLocalParticipant } from '@livekit/components-react'
+import TapToHear from '../../components/audio/TapToHear'
 import type { RoomOptions } from 'livekit-client'
 
 import Button from '../../components/ui/Button'
@@ -55,6 +56,8 @@ export default function DebateV2RoomPage({ room, iAmHost, onLeave, onEndRoom, on
 
   const [showJoinPrompt, setShowJoinPrompt] = useState(false)
   const [inviteCodeInput, setInviteCodeInput] = useState('')
+  // "Take a seat" sheet — opened from the spotlight or the chat bar.
+  const [seatFormOpen, setSeatFormOpen] = useState(false)
 
   // Join on mount
   useEffect(() => {
@@ -156,57 +159,88 @@ export default function DebateV2RoomPage({ room, iAmHost, onLeave, onEndRoom, on
     await hub.quickStart(room.id, 'debate', config?.hostTopic ?? undefined)
   }
 
+  const iCanVote = !iAmHost && !amISeated && round?.challengerUserId !== myUid
+
   return (
     <div className="cv-debate-v2-stage cv-pop p-4 sm:p-5 border border-[var(--color-line)] relative">
-      {/* ── ALWAYS-VISIBLE STATUS BANNER ─────────────────────────
-         Sits ABOVE the styled header so it shows up even if the
-         downstream CSS / animation / aurora pseudo glitches. Tells
-         the host (and audience) the most important things at a
-         glance: title, host, mehfil status, audience count, and —
-         for hosts — a giant CTA to make the room actually live. */}
-      <MehfilStatusBanner
-        room={room}
-        iAmHost={iAmHost}
-        roundStatus={roomState?.round?.status ?? null}
-        onQuickStartFullStack={quickStartFullStack}
-      />
-
-      {/* Header */}
+      {/* One header: what this room is, who runs it, is it live — and the
+          host's go-live button. (It used to be two stacked headers that
+          repeated the title.) */}
       <div className="flex items-start justify-between gap-3 flex-wrap mb-4">
         <div className="flex items-start gap-3 min-w-0">
           <div
-            className="w-12 h-12 rounded-2xl shrink-0 inline-flex items-center justify-center text-2xl cv-halo shadow-lg"
+            className="w-11 h-11 rounded-2xl shrink-0 inline-flex items-center justify-center cv-halo shadow-lg"
             style={{ background: 'linear-gradient(135deg, #f97316 0%, #ef4444 100%)' }}
           >
-            <Flame size={22} className="text-white" />
+            <Flame size={20} className="text-white" />
           </div>
           <div className="min-w-0">
-            <div className="text-[10px] uppercase tracking-wider text-[var(--color-fg-faint)] inline-flex items-center gap-1.5">
+            <div className="text-[10px] uppercase tracking-wider text-[var(--color-fg-faint)] inline-flex items-center gap-1.5 flex-wrap">
               <span>Debate</span>
               <span>·</span>
-              <span>host: {room.hostUsername}</span>
-              <BadgeCheck size={10} className="inline" />
+              <span className="inline-flex items-center gap-1">host {room.hostUsername} <BadgeCheck size={10} /></span>
+              {room.status === 'live' && <><span>·</span><span>{room.currentAudienceCount} in room</span></>}
             </div>
-            <div className="text-lg sm:text-2xl font-semibold cv-text-gradient mt-0.5 leading-tight">{room.title}</div>
+            <div className="text-lg sm:text-2xl font-semibold cv-text-gradient mt-0.5 leading-tight break-words">{room.title || 'Untitled debate'}</div>
             <div className="text-xs text-[var(--color-fg-faint)] mt-1 inline-flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1">
                 {config?.privacy === 'private' ? <Lock size={11} /> : <Globe size={11} />}
                 {config?.privacy ?? 'public'}
               </span>
-              {config && <><span>·</span><span>{config.secondsPerTurn}s/turn · {config.roundDurationMinutes}min round</span></>}
+              {config && <><span>·</span><span>{config.secondsPerTurn}s per turn · {config.roundDurationMinutes} min round</span></>}
             </div>
           </div>
         </div>
-        <RoundStatusPill round={round ?? null} />
+        <div className="flex items-center gap-2">
+          <RoundStatusPill round={round ?? null} />
+          <HostGoLive
+            room={room}
+            iAmHost={iAmHost}
+            roundStatus={round?.status ?? null}
+            onQuickStartFullStack={quickStartFullStack}
+          />
+        </div>
       </div>
+
+      {/* Audio for everyone — mounted at the top level so it plays on
+          every screen size (it used to live inside a desktop-only column). */}
+      {micLivekit && (
+        <div style={{ height: 0, overflow: 'hidden' }}>
+          <LiveKitRoom
+            token={micLivekit.token}
+            serverUrl={micLivekit.serverUrl}
+            connect={true}
+            audio={micLivekit.canPublish}
+            video={false}
+            options={audioOnlyRoomOptions}
+            data-lk-theme="default"
+          >
+            <RoomAudioRenderer />
+            <TapToHear />
+            {amICurrentSpeaker && <PerformerMicHelper />}
+          </LiveKitRoom>
+        </div>
+      )}
 
       {/* Topic banner */}
       {round?.topic && (
-        <div className="cv-debate-v2-topic mb-4">
+        <div className="cv-debate-v2-topic mb-3">
           <div className="text-[10px] uppercase tracking-wider text-[var(--color-fg-faint)] mb-1">Topic</div>
-          <div className="text-sm font-medium text-[var(--color-fg)]">{round.topic}</div>
+          <div className="text-base sm:text-lg font-semibold text-[var(--color-fg)] leading-snug">{round.topic}</div>
         </div>
       )}
+
+      {/* Who's talking right now — big, on every screen size. */}
+      <Spotlight
+        round={round ?? null}
+        seats={seats}
+        amICurrentSpeaker={amICurrentSpeaker}
+        iAmHost={iAmHost}
+        amISeated={amISeated}
+        amINominated={amINominated}
+        hostUsername={room.hostUsername}
+        onTakeSeat={() => setSeatFormOpen(true)}
+      />
 
       {/* Host controls */}
       {iAmHost && (
@@ -234,18 +268,8 @@ export default function DebateV2RoomPage({ room, iAmHost, onLeave, onEndRoom, on
         />
       )}
 
-      {/* Audience-side empty-round notice. Replaces the chat's broken
-          "Nominate yourself" attempt when there's literally no round
-          to nominate into. */}
-      {!iAmHost && !round && (
-        <div className="my-3 inline-flex items-center gap-2 px-3 py-2 rounded-md bg-[var(--color-surface-1)] border border-[var(--color-line)] text-xs text-[var(--color-fg-dim)]">
-          <Sparkles size={12} className="text-amber-300 animate-pulse" />
-          Waiting for {room.hostUsername} to start a round. You'll be able to nominate yourself the moment it opens.
-        </div>
-      )}
-
-      {/* The 5v5 stage */}
-      <div className="cv-debate-v2-arena grid grid-cols-1 lg:grid-cols-[1fr_auto_1fr] gap-3 lg:gap-4 mt-4">
+      {/* The 5v5 stage — PRO and CON side by side even on phones. */}
+      <div className="cv-debate-v2-arena grid grid-cols-2 lg:grid-cols-[1fr_auto_1fr] gap-2 sm:gap-3 lg:gap-4 mt-4">
         <SideStage
           label="PRO"
           accent="#22c55e"
@@ -256,7 +280,7 @@ export default function DebateV2RoomPage({ room, iAmHost, onLeave, onEndRoom, on
           iAmHost={iAmHost}
           onUnseat={(uid) => hub.unseatUser(room.id, uid)}
         />
-        <CenterColumn round={round ?? null} micLivekit={micLivekit} amICurrentSpeaker={amICurrentSpeaker} />
+        <CenterColumn round={round ?? null} />
         <SideStage
           label="CON"
           accent="#ef4444"
@@ -269,31 +293,49 @@ export default function DebateV2RoomPage({ room, iAmHost, onLeave, onEndRoom, on
         />
       </div>
 
-      {/* Body — chat + host sidebar */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 mt-5">
-        <ChatColumn
-          myUserId={myUid}
-          iAmHost={iAmHost}
-          amISeated={amISeated}
-          amINominated={amINominated}
-          pendingCount={roomState?.pendingNominationCount ?? 0}
-          messages={messages}
-          roundStatus={round?.status ?? null}
-          onSendChat={(text) => hub.sendChat(room.id, text)}
-          onNominate={(side, note) => hub.nominateForSeat(room.id, side, note)}
-          onWithdrawNomination={() => hub.withdrawNomination(room.id)}
-          onRaiseHandChallenge={(note) => hub.raiseHandToChallenge(room.id, note)}
-        />
-        {iAmHost ? (
-          <HostSidebar
-            seatNoms={seatNominations}
-            challengeNoms={challengeNominations}
-            onAssign={(nomId, side, pos) => hub.assignSeat(room.id, nomId, side, pos)}
-            onRejectSeat={(nomId) => hub.rejectChallenge(room.id, nomId)}
-            onApproveChallenge={(nomId) => hub.approveChallenge(room.id, nomId)}
-            onRejectChallenge={(nomId) => hub.rejectChallenge(room.id, nomId)}
-            seats={seats}
+      {/* Body — chat + (host: queue | audience: verdict) */}
+      <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-4 mt-5">
+        {/* Audience: the verdict comes first on phones (above the chat). */}
+        {!iAmHost && (
+          <div className="lg:order-2 flex flex-col gap-3">
+            <VerdictMeter
+              roomId={room.id}
+              round={round ?? null}
+              canVote={iCanVote}
+              cast={(side) => hub.castVerdict(room.id, side)}
+              fetchMine={() => hub.getMyVerdict(room.id)}
+            />
+          </div>
+        )}
+        <div className="lg:order-1 min-w-0">
+          <ChatColumn
+            myUserId={myUid}
+            iAmHost={iAmHost}
+            amISeated={amISeated}
+            amINominated={amINominated}
+            pendingCount={roomState?.pendingNominationCount ?? 0}
+            messages={messages}
+            roundStatus={round?.status ?? null}
+            seatFormOpen={seatFormOpen}
+            setSeatFormOpen={setSeatFormOpen}
+            onSendChat={(text) => hub.sendChat(room.id, text)}
+            onNominate={(side, note) => hub.nominateForSeat(room.id, side, note)}
+            onWithdrawNomination={() => hub.withdrawNomination(room.id)}
+            onRaiseHandChallenge={(note) => hub.raiseHandToChallenge(room.id, note)}
           />
+        </div>
+        {iAmHost ? (
+          <div className="lg:order-2">
+            <HostSidebar
+              seatNoms={seatNominations}
+              challengeNoms={challengeNominations}
+              onAssign={(nomId, side, pos) => hub.assignSeat(room.id, nomId, side, pos)}
+              onRejectSeat={(nomId) => hub.rejectChallenge(room.id, nomId)}
+              onApproveChallenge={(nomId) => hub.approveChallenge(room.id, nomId)}
+              onRejectChallenge={(nomId) => hub.rejectChallenge(room.id, nomId)}
+              seats={seats}
+            />
+          </div>
         ) : null}
       </div>
 
@@ -327,7 +369,9 @@ export default function DebateV2RoomPage({ room, iAmHost, onLeave, onEndRoom, on
  *   - `room.status === 'live'` + no round → "Open the stage" hint
  *   - `room.status === 'live'` + round live → tiny "Live ✓" badge
  */
-function MehfilStatusBanner({
+/** Host's one-click "go live / open the stage" button (and the
+ *  audience's "waiting for host" hint before the room starts). */
+function HostGoLive({
   room, iAmHost, roundStatus, onQuickStartFullStack,
 }: {
   room: MehfilRoomCard
@@ -349,66 +393,7 @@ function MehfilStatusBanner({
   }
 
   return (
-    <div
-      // Inline-styled so theme regressions can't accidentally hide this.
-      style={{
-        position: 'relative',
-        zIndex: 2,
-        marginBottom: 12,
-        padding: '10px 12px',
-        borderRadius: 10,
-        border: '1px solid var(--color-line)',
-        background: 'var(--color-surface-2)',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 12,
-        flexWrap: 'wrap',
-      }}
-    >
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flex: 1 }}>
-        {/* Status pill */}
-        <span
-          style={{
-            fontSize: 10,
-            textTransform: 'uppercase',
-            letterSpacing: '0.06em',
-            fontWeight: 700,
-            padding: '3px 8px',
-            borderRadius: 999,
-            color: isLive ? '#fca5a5' : isScheduled ? '#fcd34d' : '#9ca3af',
-            background: isLive ? 'rgba(239,68,68,0.15)' : isScheduled ? 'rgba(245,158,11,0.15)' : 'rgba(148,163,184,0.15)',
-            border: `1px solid ${isLive ? 'rgba(239,68,68,0.4)' : isScheduled ? 'rgba(245,158,11,0.4)' : 'rgba(148,163,184,0.4)'}`,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 4,
-          }}
-        >
-          {isLive && <span style={{ width: 6, height: 6, borderRadius: 999, background: '#ef4444', display: 'inline-block' }} />}
-          {isLive ? 'Live' : isScheduled ? 'Scheduled' : 'Ended'}
-        </span>
-
-        {/* Title + host */}
-        <div style={{ minWidth: 0 }}>
-          <div
-            style={{
-              fontSize: 14,
-              fontWeight: 600,
-              color: 'var(--color-fg)',
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              maxWidth: 360,
-            }}
-          >
-            {room.title || 'Untitled debate'}
-          </div>
-          <div style={{ fontSize: 11, color: 'var(--color-fg-faint)' }}>
-            🔥 Debate · hosted by <strong style={{ color: 'var(--color-fg-dim)' }}>{room.hostUsername || '—'}</strong>
-            {isLive && <> · <span style={{ color: 'var(--color-fg-dim)' }}>{room.currentAudienceCount}/{room.maxAudience} in room</span></>}
-          </div>
-        </div>
-      </div>
-
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
       {/* Host CTA */}
       {iAmHost && !isEnded && (
         isScheduled ? (
@@ -697,13 +682,20 @@ function SideStage({
   onUnseat: (uid: string) => void
 }) {
   const myLabel = label === 'PRO' ? 'left' : 'right'
+  // Show who's actually seated, plus ONE open seat — five rows of "empty"
+  // per side pushed the chat off a phone screen.
+  const filled = seats.filter((s) => s.occupantUserId)
+  const open = seats.filter((s) => !s.occupantUserId)
+  const shown = [...filled, ...open.slice(0, 1)]
+  const moreOpen = Math.max(0, open.length - 1)
   return (
-    <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-surface-1)] p-3">
-      <div className="text-[10px] uppercase tracking-wider font-semibold mb-2" style={{ color: accent }}>
-        {label}
+    <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-surface-1)] p-2.5 sm:p-3 min-w-0">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: accent }}>{label}</span>
+        <span className="text-[10px] text-[var(--color-fg-faint)] tabular-nums">{filled.length}/{seats.length || 5}</span>
       </div>
-      <div className="flex flex-col gap-2">
-        {seats.map((s) => {
+      <div className="flex flex-col gap-1.5">
+        {shown.map((s) => {
           const isActive = !challengerActive && activeSide === myLabel && activeSeatPosition === s.position
           return (
             <SeatTile
@@ -716,6 +708,12 @@ function SideStage({
             />
           )
         })}
+        {seats.length === 0 && (
+          <div className="text-[11px] text-[var(--color-fg-faint)] py-2 text-center">Seats open when the host starts a round.</div>
+        )}
+        {moreOpen > 0 && (
+          <div className="text-[10px] text-[var(--color-fg-faint)] text-center pt-0.5">+{moreOpen} more open seat{moreOpen > 1 ? 's' : ''}</div>
+        )}
       </div>
     </div>
   )
@@ -749,7 +747,7 @@ function SeatTile({
         {seat.position + 1}
       </div>
       <div className="flex-1 min-w-0">
-        {empty ? <span className="text-[11px]">empty</span> : (
+        {empty ? <span className="text-[11px]">open seat</span> : (
           <span className="text-sm font-medium truncate">{seat.occupantUsername}</span>
         )}
       </div>
@@ -764,54 +762,208 @@ function SeatTile({
   )
 }
 
-function CenterColumn({
-  round, micLivekit, amICurrentSpeaker,
-}: {
-  round: any | null
-  micLivekit: { roomName: string; serverUrl: string; token: string; canPublish: boolean } | null
-  amICurrentSpeaker: boolean
-}) {
+/** Desktop-only "VS" divider between the two sides. Timers and the
+ *  "your mic" state now live in the Spotlight (visible on phones too). */
+function CenterColumn({ round }: { round: any | null }) {
   const isLive = round?.status === 'live'
   return (
-    <div className="hidden lg:flex flex-col items-center justify-start px-2 text-[var(--color-fg-faint)] gap-2">
+    <div className="hidden lg:flex flex-col items-center justify-center px-2 text-[var(--color-fg-faint)] gap-2">
       <Crown size={16} className="text-amber-300" />
-      <div className="text-[10px] uppercase tracking-wider">vs</div>
-      {isLive && round?.currentTurnEndsAt && (
-        <TurnCountdown endsAt={round.currentTurnEndsAt} label="Turn" />
-      )}
-      {round?.challengerUsername && round.challengerEndsAt && (
-        <div className="text-[10px] text-amber-300 inline-flex items-center gap-1">
-          ⚡ {round.challengerUsername}
-        </div>
-      )}
-      {round?.challengerEndsAt && (
-        <TurnCountdown endsAt={round.challengerEndsAt} label="Chal" tone="amber" />
-      )}
+      <div className="text-[11px] uppercase tracking-[0.2em] font-semibold">vs</div>
       {round?.endsAt && isLive && (
         <TurnCountdown endsAt={round.endsAt} label="Round" tone="dim" />
       )}
+    </div>
+  )
+}
 
-      {/* Hidden LiveKit room — provides audio. Performer publishes; everyone subscribes. */}
-      {micLivekit && (
-        <div style={{ height: 0, overflow: 'hidden' }}>
-          <LiveKitRoom
-            token={micLivekit.token}
-            serverUrl={micLivekit.serverUrl}
-            connect={true}
-            audio={micLivekit.canPublish}
-            video={false}
-            options={audioOnlyRoomOptions}
-            data-lk-theme="default"
-          >
-            <RoomAudioRenderer />
-            {amICurrentSpeaker && <PerformerMicHelper />}
-          </LiveKitRoom>
+/** Big "who's talking now" card — speaker, side, turn timer, and what
+ *  the viewer can do right now. Shown on every screen size. */
+function Spotlight({
+  round, seats, amICurrentSpeaker, iAmHost, amISeated, amINominated, hostUsername, onTakeSeat,
+}: {
+  round: any | null
+  seats: StageBracketSeatDto[]
+  amICurrentSpeaker: boolean
+  iAmHost: boolean
+  amISeated: boolean
+  amINominated: boolean
+  hostUsername: string
+  onTakeSeat: () => void
+}) {
+  if (!round) {
+    return (
+      <div className="rounded-xl border border-[var(--color-line)] bg-[var(--color-surface-1)] px-4 py-3 flex items-center gap-3">
+        <Sparkles size={16} className="text-amber-300 animate-pulse shrink-0" />
+        <div className="text-sm text-[var(--color-fg-dim)]">
+          {iAmHost ? 'Start a round to open the seats.' : `Waiting for ${hostUsername} to start a round — you can take a seat the moment it opens.`}
         </div>
-      )}
+      </div>
+    )
+  }
 
-      {amICurrentSpeaker && (
-        <div className="cv-debate-v2-pulse mt-2 inline-flex items-center gap-1 text-[10px] uppercase tracking-wider font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/40 px-2 py-1 rounded-full">
-          <Volume2 size={10} /> Your mic
+  if (round.status === 'open_seats' || round.status === 'ended') {
+    const filled = seats.filter((s) => s.occupantUserId).length
+    return (
+      <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 flex items-center gap-3 flex-wrap">
+        <Hand size={16} className="text-amber-300 shrink-0" />
+        <div className="flex-1 min-w-0 text-sm text-[var(--color-fg)]">
+          {round.status === 'ended' ? 'Round over. ' : 'Seats are open. '}
+          <span className="text-[var(--color-fg-dim)]">{filled} of {seats.length || 10} taken — pick PRO or CON and make your case.</span>
+        </div>
+        {!iAmHost && !amISeated && (
+          amINominated
+            ? <span className="text-xs text-amber-300">Request sent — waiting for the host</span>
+            : <Button size="sm" variant="primary" onClick={onTakeSeat} leftIcon={<Hand size={12} />}>Take a seat</Button>
+        )}
+      </div>
+    )
+  }
+
+  // Live.
+  const challenger = round.challengerUserId ? round.challengerUsername : null
+  const seat = seats.find((s) => s.side === round.activeSide && s.position === round.activeSeatPosition)
+  const name = challenger ?? seat?.occupantUsername ?? '—'
+  const isPro = round.activeSide === 'left'
+  const accent = challenger ? '#f59e0b' : isPro ? '#22c55e' : '#ef4444'
+  const sideLabel = challenger ? 'Challenger' : isPro ? 'PRO' : 'CON'
+  const endsAt: string | null = challenger ? round.challengerEndsAt : round.currentTurnEndsAt
+  return (
+    <div
+      className="rounded-xl border px-4 py-3 flex items-center gap-3"
+      style={{ borderColor: `${accent}66`, background: `color-mix(in srgb, ${accent} 10%, var(--color-surface-1))` }}
+      aria-live="polite"
+    >
+      <div className="relative shrink-0">
+        <div className="w-11 h-11 rounded-full inline-flex items-center justify-center text-white font-bold text-lg" style={{ background: accent }}>
+          {name.slice(0, 1).toUpperCase()}
+        </div>
+        <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[var(--color-surface-1)] inline-flex items-center justify-center">
+          <Mic size={10} className="text-emerald-300" />
+        </span>
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="text-[10px] uppercase tracking-wider font-semibold" style={{ color: accent }}>
+          {challenger ? '⚡ Challenge' : 'Now speaking'} · {sideLabel}
+        </div>
+        <div className="text-base font-semibold text-[var(--color-fg)] truncate">
+          {amICurrentSpeaker ? 'You — your mic is live' : name}
+        </div>
+        {endsAt && <TurnBar endsAt={endsAt} accent={accent} />}
+      </div>
+      {endsAt && <BigCountdown endsAt={endsAt} />}
+    </div>
+  )
+}
+
+/** Shrinking bar under the speaker's name — how much of the turn is left. */
+function TurnBar({ endsAt, accent }: { endsAt: string; accent: string }) {
+  const [now, setNow] = useState(() => Date.now())
+  const startRef = useRef<{ key: string; total: number }>({ key: '', total: 1 })
+  if (startRef.current.key !== endsAt) {
+    startRef.current = { key: endsAt, total: Math.max(1, new Date(endsAt).getTime() - Date.now()) }
+  }
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 500)
+    return () => window.clearInterval(t)
+  }, [])
+  const left = Math.max(0, new Date(endsAt).getTime() - now)
+  const pct = Math.min(100, (left / startRef.current.total) * 100)
+  return (
+    <div className="mt-1.5 h-1 rounded-full bg-[var(--color-surface-2)] overflow-hidden">
+      <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${pct}%`, background: accent }} />
+    </div>
+  )
+}
+
+function BigCountdown({ endsAt }: { endsAt: string }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 500)
+    return () => window.clearInterval(t)
+  }, [])
+  const sec = Math.max(0, Math.ceil((new Date(endsAt).getTime() - now) / 1000))
+  const text = sec >= 60 ? `${Math.floor(sec / 60)}:${(sec % 60).toString().padStart(2, '0')}` : `${sec}s`
+  return (
+    <div className={`shrink-0 text-2xl font-semibold tabular-nums ${sec <= 10 ? 'text-rose-300' : 'text-[var(--color-fg)]'}`}>{text}</div>
+  )
+}
+
+/** The audience's live tug-of-war: who's winning you over? */
+function VerdictMeter({
+  roomId, round, canVote, cast, fetchMine,
+}: {
+  roomId: string
+  round: any | null
+  canVote: boolean
+  cast: (side: 'left' | 'right') => Promise<{ mine: 'left' | 'right' | null } | null>
+  fetchMine: () => Promise<{ roundId: string | null; mine: 'left' | 'right' | null } | null>
+}) {
+  const [mine, setMine] = useState<'left' | 'right' | null>(null)
+  const [busy, setBusy] = useState(false)
+  const roundId: string | undefined = round?.id
+  useEffect(() => {
+    setMine(null)
+    if (!roundId) return
+    fetchMine().then((v) => { if (v && v.roundId === roundId) setMine(v.mine) }).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId, roundId])
+
+  const left = round?.verdict?.left ?? 0
+  const right = round?.verdict?.right ?? 0
+  const total = left + right
+  const proPct = total === 0 ? 50 : Math.round((left / total) * 100)
+  const live = round?.status === 'live'
+
+  const vote = async (side: 'left' | 'right') => {
+    if (busy || !canVote || !live) return
+    setBusy(true)
+    try {
+      const r = await cast(side)
+      if (r?.mine) setMine(r.mine)
+    } finally { setBusy(false) }
+  }
+
+  return (
+    <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-surface-1)] p-3">
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-[11px] uppercase tracking-wider font-medium text-[var(--color-fg-faint)]">Who’s winning you over?</span>
+        <span className="text-[10px] text-[var(--color-fg-faint)] tabular-nums">{total} vote{total === 1 ? '' : 's'}</span>
+      </div>
+      <div className="relative h-3 rounded-full overflow-hidden bg-[#ef4444]/70" role="img" aria-label={`PRO ${proPct}%, CON ${100 - proPct}%`}>
+        <div className="absolute inset-y-0 left-0 bg-[#22c55e] transition-[width] duration-500" style={{ width: `${proPct}%` }} />
+      </div>
+      <div className="flex justify-between text-[11px] mt-1 tabular-nums">
+        <span className="text-emerald-300 font-semibold">PRO {total ? `${proPct}%` : '—'}</span>
+        <span className="text-rose-300 font-semibold">{total ? `${100 - proPct}%` : '—'} CON</span>
+      </div>
+      {canVote ? (
+        <div className="grid grid-cols-2 gap-2 mt-3">
+          {(['left', 'right'] as const).map((side) => {
+            const picked = mine === side
+            const isPro = side === 'left'
+            return (
+              <button
+                key={side}
+                onClick={() => vote(side)}
+                disabled={!live || busy}
+                className={`cv-press h-9 rounded-md text-sm font-semibold border transition-colors disabled:opacity-50
+                  ${picked
+                    ? (isPro ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200' : 'bg-rose-500/20 border-rose-400 text-rose-200')
+                    : 'bg-[var(--color-surface-2)] border-[var(--color-line)] text-[var(--color-fg)] hover:border-[var(--color-line-strong)]'}`}
+                aria-pressed={picked}
+              >
+                {picked ? '✓ ' : ''}{isPro ? 'PRO' : 'CON'}
+              </button>
+            )
+          })}
+        </div>
+      ) : (
+        <div className="mt-2 text-[11px] text-[var(--color-fg-faint)]">You’re on stage — the audience decides.</div>
+      )}
+      {canVote && (
+        <div className="mt-2 text-[11px] text-[var(--color-fg-faint)]">
+          {live ? (mine ? 'You can switch sides any time.' : 'One vote — change it whenever they change your mind.') : 'Voting opens when the round goes live.'}
         </div>
       )}
     </div>
@@ -844,6 +996,7 @@ function PerformerMicHelper() {
 
 function ChatColumn({
   myUserId, iAmHost, amISeated, amINominated, pendingCount, messages, roundStatus,
+  seatFormOpen: showSeatForm, setSeatFormOpen: setShowSeatForm,
   onSendChat, onNominate, onWithdrawNomination, onRaiseHandChallenge,
 }: {
   myUserId: string | undefined
@@ -854,16 +1007,23 @@ function ChatColumn({
   messages: any[]
   /** Round phase. Drives which audience actions are even meaningful. */
   roundStatus: 'open_seats' | 'live' | 'ended' | null
+  seatFormOpen: boolean
+  setSeatFormOpen: (open: boolean) => void
   onSendChat: (t: string) => void
   onNominate: (side: StageBracketPreferredSide, note: string) => void
   onWithdrawNomination: () => void
   onRaiseHandChallenge: (note: string) => void
 }) {
   const [draft, setDraft] = useState('')
-  const [showSeatForm, setShowSeatForm] = useState(false)
   const [showChallengeForm, setShowChallengeForm] = useState(false)
-  const endRef = useRef<HTMLDivElement>(null)
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages.length])
+  // Scroll the CHAT box only. scrollIntoView() also scrolled the whole
+  // page, so opening the room and every new message yanked the stage
+  // (header, speakers) out of view.
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = listRef.current
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+  }, [messages.length])
 
   const send = () => {
     const t = draft.trim()
@@ -879,7 +1039,7 @@ function ChatColumn({
   const canChallenge = !amISeated && roundStatus === 'live'
 
   return (
-    <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-surface-1)] flex flex-col min-h-[360px] max-h-[60vh]">
+    <div className="rounded-md border border-[var(--color-line)] bg-[var(--color-surface-1)] flex flex-col h-[420px] lg:h-[460px]">
       <div className="border-b border-[var(--color-line)] px-3 py-2 flex items-center gap-2 flex-wrap text-[11px]">
         <span className="text-[var(--color-fg-faint)] inline-flex items-center gap-1">
           <Hand size={11} /> {pendingCount} {pendingCount === 1 ? 'hand' : 'hands'}
@@ -936,7 +1096,7 @@ function ChatColumn({
         )}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-1.5">
+      <div ref={listRef} className="flex-1 overflow-y-auto px-3 py-3 space-y-1.5">
         {messages.length === 0 && (
           <p className="text-[11px] text-[var(--color-fg-mute)] text-center mt-3">
             No messages yet — start the debate.
@@ -963,7 +1123,6 @@ function ChatColumn({
             </div>
           )
         })}
-        <div ref={endRef} />
       </div>
 
       <div className="border-t border-[var(--color-line)] p-2 flex items-end gap-1.5">

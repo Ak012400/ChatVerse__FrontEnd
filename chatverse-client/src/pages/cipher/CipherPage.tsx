@@ -268,9 +268,9 @@ function MemberCard({
       <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[var(--color-accent)] to-[#d946ef] text-white inline-flex items-center justify-center cv-halo">
         <Crown size={22} />
       </div>
-      <h2 className="text-lg font-semibold cv-text-gradient">You\'re a Cipher Member this week</h2>
+      <h2 className="text-lg font-semibold cv-text-gradient">You're a Cipher Member this week</h2>
       <p className="text-sm text-[var(--color-fg-dim)] max-w-md">
-        Your job: weave the secret word into at least three different conversations across ChatVerse this week. Make it sound natural. Don\'t announce it.
+        Your job: weave the secret word into at least three different conversations across ChatVerse this week. Make it sound natural. Don't announce it.
       </p>
       {showFragment ? (
         <div className="flex flex-col items-center gap-2">
@@ -290,7 +290,7 @@ function MemberCard({
         </Button>
       )}
       <p className="text-[10px] text-[var(--color-fg-faint)] max-w-sm">
-        Don\'t paste this into chat verbatim — the point is for Hunters to NOTICE you use it naturally, not catch you bragging.
+        Don't paste this into chat verbatim — the point is for Hunters to NOTICE you use it naturally, not catch you bragging.
       </p>
     </Card>
   )

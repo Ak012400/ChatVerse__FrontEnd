@@ -48,6 +48,15 @@ export type StageBracketRoundDto = {
   challengerUserId: string | null
   challengerUsername: string | null
   challengerEndsAt: string | null
+  /** Audience verdict tally for this round (debate). */
+  verdict?: { left: number; right: number }
+}
+
+export type StageBracketVerdict = {
+  roundId: string | null
+  left: number
+  right: number
+  mine: StageBracketSide | null
 }
 
 export type StageBracketSeatDto = {

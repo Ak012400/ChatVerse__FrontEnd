@@ -31,7 +31,7 @@ export default function ConfessionsPage() {
   const {
     feed, allowedEmojis, loreWall, pendingOffer,
     feedLoaded, loreLoaded,
-    setFeed, prependFeed, setLoreWall, setPendingOffer,
+    setFeed, setLoreWall, setPendingOffer,
   } = useConfessionStore()
   const {
     isConnected,
@@ -92,7 +92,9 @@ export default function ConfessionsPage() {
     setPosting(true)
     try {
       const card = await post(content)
-      prependFeed(card)
+      // upsert, not prepend: the live push may have landed first with
+      // the neutral view — the author's own view (mine = true) wins.
+      useConfessionStore.getState().upsertCard(card)
       setDraft('')
       setComposerOpen(false)
       showToast({
@@ -110,7 +112,9 @@ export default function ConfessionsPage() {
   }
 
   const handleReact = async (id: string, emoji: string) => {
-    try { await react(id, emoji) }
+    // The returned card carries MY pick (mineEmoji); the live push that
+    // everyone else gets is neutral.
+    try { useConfessionStore.getState().upsertCard(await react(id, emoji)) }
     catch (err: any) {
       showToast({
         type: 'error', title: 'Reaction failed',
@@ -561,7 +565,7 @@ function RevealOfferModal({
           <Crown size={26} />
         </div>
         <div>
-          <div className="text-lg font-semibold cv-text-gradient">Yesterday\'s top confession was yours</div>
+          <div className="text-lg font-semibold cv-text-gradient">Yesterday's top confession was yours</div>
           <div className="text-xs text-[var(--color-fg-faint)] mt-1">
             {offer.totalReactions ?? '—'} reactions
           </div>

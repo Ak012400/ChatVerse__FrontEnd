@@ -252,7 +252,7 @@ function FailedState() {
       <div className="w-12 h-12 rounded-full inline-flex items-center justify-center bg-rose-500/15 text-rose-300">
         <X size={22} />
       </div>
-      <div className="text-lg font-semibold text-[var(--color-fg)]">Payment couldn\'t complete</div>
+      <div className="text-lg font-semibold text-[var(--color-fg)]">Payment couldn't complete</div>
       <div className="text-sm text-[var(--color-fg-dim)]">Try again from the wallet.</div>
     </div>
   )

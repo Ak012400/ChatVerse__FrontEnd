@@ -85,7 +85,7 @@ export default function GhostDatePage() {
     return () => window.clearTimeout(id)
   }, [activeDate, boundaryTick])
 
-  const phase = derivePhase(activeDate)
+  const phase = derivePhase(activeDate, registration?.status)
 
   const handleRegister = async () => {
     if (busy) return
@@ -191,8 +191,12 @@ export default function GhostDatePage() {
 
 type Phase = 'lobby' | 'countdown' | 'chat' | 'decision' | 'outcome'
 
-function derivePhase(d: ActiveGhostDate | null): Phase {
-  if (!d) return 'lobby'
+function derivePhase(d: ActiveGhostDate | null, registrationStatus?: string): Phase {
+  // Registered and waiting for Thursday's pairing → "You're on the list"
+  // (with Withdraw). Before, only an active date could reach this view, so
+  // after tapping "I'm in" the page still showed the "I'm in" button and
+  // there was no way to withdraw.
+  if (!d) return registrationStatus === 'pending' ? 'countdown' : 'lobby'
   const t = now()
   if (d.outcome) return 'outcome'
   if (t < new Date(d.scheduledFor).getTime()) return 'countdown'
@@ -263,7 +267,7 @@ function LobbyView({
         leftIcon={<Heart size={16} />}
         onClick={onRegister}
       >
-        I\'m in
+        I'm in
       </Button>
     </Card>
   )
@@ -279,9 +283,9 @@ function CountdownView({
       <div className="w-12 h-12 rounded-2xl bg-[var(--color-accent-soft)] text-[var(--color-accent-fg)] inline-flex items-center justify-center cv-halo">
         <Clock size={22} />
       </div>
-      <h2 className="text-lg font-semibold">You\'re on the list</h2>
+      <h2 className="text-lg font-semibold">You're on the list</h2>
       <p className="text-sm text-[var(--color-fg-dim)] max-w-sm">
-        The pairing tick fires at Thursday 9pm IST. You\'ll get a toast + the chat window opens automatically here.
+        The pairing tick fires at Thursday 9pm IST. You'll get a toast + the chat window opens automatically here.
       </p>
       {nextEventAt && <NextEventCountdownLine iso={nextEventAt} />}
       <Button
@@ -371,13 +375,19 @@ function ChatView({
         <Button
           variant="primary" size="sm"
           loading={sending}
-          disabled={!draft.trim()}
+          // Over the limit the send used to silently do nothing.
+          disabled={!draft.trim() || draft.length > MAX_MSG}
           onClick={onSend}
           leftIcon={<Send size={12} />}
         >
           Send
         </Button>
       </div>
+      {draft.length > MAX_MSG * 0.8 && (
+        <p className={`mt-1 text-right text-[11px] tabular-nums ${draft.length > MAX_MSG ? 'text-[var(--color-danger)]' : 'text-[var(--color-fg-faint)]'}`}>
+          {draft.length}/{MAX_MSG}{draft.length > MAX_MSG ? ' — too long' : ''}
+        </p>
+      )}
     </Card>
   )
 }
@@ -438,7 +448,7 @@ function DecisionView({
       </div>
       <h2 className="text-lg font-semibold">Choose, before the window closes</h2>
       <p className="text-sm text-[var(--color-fg-dim)] max-w-sm">
-        Was {activeDate.theirDisplay} someone you\'d want to know? If you both ✓, identities reveal.
+        Was {activeDate.theirDisplay} someone you'd want to know? If you both ✓, identities reveal.
         If just one of you ✓, neither side learns. If both ✗, the system may pair you again months later.
       </p>
       <DecisionCountdown iso={activeDate.decisionDeadline} />

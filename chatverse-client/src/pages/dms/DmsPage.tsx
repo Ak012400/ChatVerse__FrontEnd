@@ -99,6 +99,12 @@ export default function DmsPage() {
       .finally(() => setConvsLoading(false))
   }, [setConversations])
 
+  /* Tell the store which thread is on screen (for unread counting). */
+  useEffect(() => {
+    useDmStore.getState().setActiveOther(otherUserId ?? null)
+    return () => useDmStore.getState().setActiveOther(null)
+  }, [otherUserId])
+
   /* Load the active thread + mark read */
   useEffect(() => {
     if (!otherUserId) return
